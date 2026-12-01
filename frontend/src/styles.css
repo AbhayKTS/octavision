@@ -2369,3 +2369,7 @@ main { min-width: 0; }
 .model-confidence-control label span { font-weight: 700; color: #2768d7; }
 .model-confidence-control input { width: 100%; margin: 10px 0 5px; accent-color: #2768d7; }
 .model-confidence-control small { display: block; color: #62738a; line-height: 1.5; }
+
+.inference-diagnostics { margin: 12px 0 16px; padding: 12px 14px; border: 1px solid #d6e3f2; border-radius: 10px; background: #f6faff; color: #34465f; font-size: 12px; line-height: 1.5; }
+.inference-diagnostics p { margin: 5px 0; }
+.inference-diagnostics small { color: #5d6d83; }

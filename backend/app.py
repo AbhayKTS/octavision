@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 # Ultralytics is lazy-loaded on first inference request
 from violation_service import ViolationManagementService
-from site_profiles import SITE_PPE, supported, process_boxes
+from site_profiles import SITE_PPE, supported, process_boxes, normalize
 from roi_service import validate_geometry
 from monitoring_policy import resolve_camera, apply_policy
 from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
@@ -266,6 +266,9 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45, config=
     result = model.predict(source=image, conf=float(conf), iou=iou, verbose=False, max_det=60)[0]
     required = sorted(set(config['required_ppe']) | {p for z in config['zones'] for p in z['required_ppe']}) if config else None
     counts, detections = process_boxes(result.boxes, result.names, site_type, required)
+    # Diagnostic counts describe detector output before camera/zone filtering.
+    raw_person_count = counts.get('person', 0)
+    raw_ppe_count = sum(1 for det in detections if det['normalized_label'] != 'person')
     if config:
         counts, detections = apply_policy(detections, config, int(result.orig_shape[1]), int(result.orig_shape[0]))
     return {
@@ -275,6 +278,14 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45, config=
         "required_ppe": required if required is not None else list(SITE_PPE[site_type]),
         "capabilities": supported(result.names, site_type, required),
         "roi_warning": bool(config and not config["zones"]),
+        "zones": ([{'id': z['id'], 'geometry': z['geometry']} for z in config['zones']] if config else []),
+        "diagnostics": {
+            "raw_person_detections": raw_person_count,
+            "raw_ppe_detections": raw_ppe_count,
+            "persons_inside": counts.get('person', 0),
+            "active_zones": len(config['zones']) if config else 0,
+            "person_class_supported": 'person' in {normalize(name) for name in (result.names.values() if isinstance(result.names, dict) else result.names)},
+        },
         "counts": counts,
         "has_violation": any(d["is_violation"] for d in detections),
         "detections": detections,

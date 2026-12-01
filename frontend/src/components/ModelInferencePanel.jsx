@@ -18,7 +18,7 @@ function boxColor(label) {
   return BOX_COLORS[label] || '#9aa4b3';
 }
 
-function drawOverlay(canvas, detections, imageSize) {
+function drawOverlay(canvas, detections, imageSize, zones = []) {
   const ctx = canvas.getContext('2d');
   const width = canvas.width;
   const height = canvas.height;
@@ -31,6 +31,23 @@ function drawOverlay(canvas, detections, imageSize) {
   ctx.lineWidth = Math.max(2, Math.round(2 * scale));
   const fontSize = Math.max(11, Math.round(12 * scale));
   ctx.font = `bold ${fontSize}px Inter, DM Sans, sans-serif`;
+
+  zones.forEach(({ geometry }) => {
+    if (!geometry) return;
+    ctx.save();
+    ctx.strokeStyle = '#38e58c';
+    ctx.lineWidth = Math.max(2, Math.round(2 * scale));
+    ctx.setLineDash([8 * scale, 5 * scale]);
+    ctx.beginPath();
+    if (geometry.type === 'rectangle') {
+      ctx.rect(geometry.x * width, geometry.y * height, geometry.width * width, geometry.height * height);
+    } else if (geometry.type === 'polygon' && geometry.points?.length) {
+      geometry.points.forEach(([x, y], i) => i ? ctx.lineTo(x * width, y * height) : ctx.moveTo(x * width, y * height));
+      ctx.closePath();
+    }
+    ctx.stroke();
+    ctx.restore();
+  });
 
   detections.forEach((det) => {
     const { x1, y1, x2, y2 } = det.bbox;
@@ -447,7 +464,7 @@ export default function ModelInferencePanel({
         const imgHeight = data.image?.height || 480;
         overlay.width = imgWidth;
         overlay.height = imgHeight;
-        drawOverlay(overlay, data.detections || [], data.image || { width: imgWidth, height: imgHeight });
+        drawOverlay(overlay, data.detections || [], data.image || { width: imgWidth, height: imgHeight }, data.zones);
       } else {
         // Local webcam capture
         const video = videoRef.current;
@@ -475,7 +492,7 @@ export default function ModelInferencePanel({
 
         overlay.width = video.videoWidth;
         overlay.height = video.videoHeight;
-        drawOverlay(overlay, data.detections || [], data.image || { width: video.videoWidth, height: video.videoHeight });
+        drawOverlay(overlay, data.detections || [], data.image || { width: video.videoWidth, height: video.videoHeight }, data.zones);
 
 
       }
@@ -733,6 +750,21 @@ export default function ModelInferencePanel({
           {liveViolation && <ViolationBanner violation={liveViolation} onClose={() => setLiveViolation(null)} />}
         </div>
         <canvas ref={captureRef} className="hidden-capture" />
+        {liveResult?.diagnostics && liveRunning && (
+          <div className="inference-diagnostics" role="status">
+            <strong>Detection check</strong>
+            {!liveResult.diagnostics.person_class_supported ? (
+              <p>The selected model does not report a person class. Camera-based PPE monitoring needs a compatible model.</p>
+            ) : liveResult.diagnostics.raw_person_detections === 0 ? (
+              <p>The model found no person in this frame. Check the camera view, lighting, model classes and confidence threshold.</p>
+            ) : liveResult.diagnostics.persons_inside === 0 && liveResult.diagnostics.active_zones > 0 ? (
+              <p>The model found a person, but none are inside this camera’s active boundary. Check the green outline and stand with your full body inside it.</p>
+            ) : (
+              <p>{liveResult.diagnostics.persons_inside} person(s) in the monitored area. {liveResult.diagnostics.active_zones > 0 ? 'The green outline shows the active boundary.' : 'No boundary is active; the full frame is monitored.'}</p>
+            )}
+            <small>Model detections before zone filtering: {liveResult.diagnostics.raw_person_detections} person(s), {liveResult.diagnostics.raw_ppe_detections} PPE item(s). These diagnostic counts are not compliance statistics.</small>
+          </div>
+        )}
 
         <div className="ppe-tile-grid">
           <PpeTile label="Persons" value={liveCounts.person} tone="info" Icon={PersonIcon} />

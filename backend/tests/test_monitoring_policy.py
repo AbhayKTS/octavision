@@ -61,6 +61,11 @@ class InferenceIntegrationTests(unittest.TestCase):
                 result = client.post('/api/model/infer', json={'camera_id':camera, 'site_type':'chemical'}).get_json()
             self.assertEqual(result['site_type'], 'construction')
             self.assertEqual(result['counts']['person'], 0)
+            self.assertEqual(result['diagnostics']['raw_person_detections'], 1)
+            self.assertEqual(result['diagnostics']['persons_inside'], 0)
+            self.assertEqual(result['diagnostics']['active_zones'], 1)
+            self.assertTrue(result['diagnostics']['person_class_supported'])
+            self.assertEqual(len(result['zones']), 1)
             self.assertFalse(result['has_violation'])
             self.assertEqual(result['recorded_violations'], [])
             person.xyxy = [Value([5,10,35,90])]
@@ -71,6 +76,7 @@ class InferenceIntegrationTests(unittest.TestCase):
             result = response.get_json()
             self.assertTrue(result['has_violation'])
             self.assertEqual(result['counts']['person'], 1)
+            self.assertEqual(result['diagnostics']['persons_inside'], 1)
             self.assertEqual(len(result['recorded_violations']), 1)
             self.assertEqual(result['recorded_violations'][0]['violation']['zone_id'], zone)
         finally:
