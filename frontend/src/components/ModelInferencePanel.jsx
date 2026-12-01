@@ -417,37 +417,6 @@ export default function ModelInferencePanel({
     setLiveEnabled(false);
   }
 
-  /* ── send violation event to backend ── */
-  async function reportViolation(detections, imageData) {
-    const sId = selectedSiteId || (sites[0]?.id ? String(sites[0].id) : null);
-    const cId = selectedCamId || null;
-    if (!sId || !cId) throw new Error('Select a site and a camera belonging to it before starting detection.');
-
-    try {
-      const response = await fetch(`${apiBase}/violations/from-inference`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          site_id: Number(sId),
-          camera_id: Number(cId),
-          detections,
-          image_data: imageData,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      if (data.created && data.created.length > 0) {
-        const v = data.created[0].violation;
-        showViolation(v);
-        if (onViolationDetected) {
-          onViolationDetected(v);
-        }
-      }
-    } catch (err) {
-      throw new Error(`Could not save violation: ${err.message}`);
-    }
-  }
-
   /* ── live frame inference loop ── */
   async function inferLiveFrame() {
     const overlay = overlayRef.current;
@@ -506,13 +475,11 @@ export default function ModelInferencePanel({
         overlay.height = video.videoHeight;
         drawOverlay(overlay, data.detections || [], data.image || { width: video.videoWidth, height: video.videoHeight });
 
-        if (data.has_violation && data.detections && (!data.recorded_violations || data.recorded_violations.length === 0)) {
-          await reportViolation(data.detections, imageData);
-        }
+
       }
 
       setLiveResult(data);
-      setLiveError('');
+      setLiveError(data.roi_warning ? 'No enabled boundary is configured for this camera; the full frame is monitored.' : '');
 
       // If violation was recorded by backend, display banner and trigger alert sound
       if (data.recorded_violations && data.recorded_violations.length > 0) {
@@ -761,10 +728,10 @@ export default function ModelInferencePanel({
 
         <div className="ppe-tile-grid">
           <PpeTile label="Persons" value={liveCounts.person} tone="info" Icon={PersonIcon} />
-          {(modelStatus?.required_ppe || []).map((ppe) => (
+          {(liveResult?.required_ppe || []).map((ppe) => (
             <div key={ppe}>
-              <PpeTile label={ppe.replaceAll('_', ' ')} value={modelStatus?.capabilities?.[ppe]?.present ? liveCounts[ppe] : '—'} tone="ok" Icon={HardHatIcon} />
-              <PpeTile label={`No ${ppe.replaceAll('_', ' ')}`} value={modelStatus?.capabilities?.[ppe]?.missing ? liveCounts[`no_${ppe}`] : '—'} tone="bad" Icon={NoHelmetIcon} />
+              <PpeTile label={ppe.replaceAll('_', ' ')} value={liveResult?.capabilities?.[ppe]?.present ? liveCounts[ppe] : '—'} tone="ok" Icon={HardHatIcon} />
+              <PpeTile label={`No ${ppe.replaceAll('_', ' ')}`} value={liveResult?.capabilities?.[ppe]?.missing ? liveCounts[`no_${ppe}`] : '—'} tone="bad" Icon={NoHelmetIcon} />
             </div>
           ))}
         </div>

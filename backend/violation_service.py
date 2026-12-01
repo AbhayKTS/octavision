@@ -345,7 +345,7 @@ class ViolationManagementService:
                 camera_id=camera_id,
                 ppe_type=ppe_type,
                 confidence=conf,
-                zone_id=zone_id,
+                zone_id=(det.get("zone_ids") or [zone_id])[0],
                 image_input=image_input,
                 detections=detections,
                 source="model",
@@ -356,6 +356,8 @@ class ViolationManagementService:
                 created_records.append(result)
             elif result.get("suppressed"):
                 suppressed_count += 1
+            elif result.get("error"):
+                raise RuntimeError(result["error"])
 
         return {
             "created": created_records,

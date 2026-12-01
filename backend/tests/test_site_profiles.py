@@ -35,3 +35,16 @@ class SiteProfileTests(unittest.TestCase):
         self.assertFalse(capabilities['respirator']['present'])
 
 if __name__ == '__main__': unittest.main()
+
+class ConservativeComplianceTests(unittest.TestCase):
+    def test_large_person_does_not_generate_synthetic_missing_ppe(self):
+        person = Box(0)
+        person.xyxy = [Value([0, 0, 100, 200])]
+        counts, detections = process_boxes([person], {0: 'person'}, 'construction')
+        self.assertEqual(counts['no_helmet'], 0)
+        self.assertEqual(counts['no_vest'], 0)
+        self.assertEqual(detections[0]['compliance'], 'uncertain')
+        self.assertFalse(any(d['is_violation'] for d in detections))
+
+    def test_positive_helmet_is_not_absence_capability(self):
+        self.assertFalse(supported({0: 'person', 1: 'helmet'}, 'general')['helmet']['missing'])

@@ -32,9 +32,11 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import ModelInferencePanel from './components/ModelInferencePanel';
+import ROIEditor, { PPEChoices } from './components/ROIEditor';
 
 const API_BASE = (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const API = `${API_BASE}/api`;
+const DEFAULT_PPE = { general:['helmet','vest'], construction:['helmet','vest','gloves'], road:['helmet','vest','gloves'], chemical:['gloves','goggles','face_shield','respirator','chemical_suit','protective_boots'], mining:['helmet','vest','gloves','protective_boots','respirator'] };
 const TYPES = [
   ['construction', 'Construction Site'],
   ['road', 'Road Construction'],
@@ -123,6 +125,7 @@ export default function App() {
   const [report, setReport] = useState(null);
 
   const [error, setError] = useState('');
+  const [apiState, setApiState] = useState('connecting');
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -142,6 +145,9 @@ export default function App() {
   const [camForm, setCamForm] = useState({ site_id: '', name: '', source_type: 'simulated', source_url: '' });
   const [zoneForm, setZoneForm] = useState({ site_id: '', camera_id: '', name: '', required_ppe: 'helmet' });
   const [form, setForm] = useState('');
+  const [editingZone, setEditingZone] = useState(null);
+  const [policySite, setPolicySite] = useState(null);
+  const [policyPpe, setPolicyPpe] = useState([]);
 
   const lastAlertId = useRef(null);
   const soundRef = useRef(true);
@@ -174,8 +180,10 @@ export default function App() {
         }
       }
       lastAlertId.current = Math.max(lastAlertId.current ?? 0, a[0]?.id ?? 0);
+      setApiState('connected');
       setError('');
     } catch (e) {
+      setApiState('offline');
       setError(`Backend connection failed: ${e.message}. Start Flask in the backend.`);
     }
   }, [camForm.site_id, zoneForm.site_id]);
@@ -324,7 +332,7 @@ export default function App() {
           <i />
           <div>
             <b>Workspace</b>
-            <small>Production monitoring</small>
+            <small>Safety monitoring</small>
           </div>
           <ChevronDown size={15} />
         </div>
@@ -341,6 +349,9 @@ export default function App() {
               key={n}
               className={`nav ${page === n ? 'selected' : ''}`}
               onClick={() => setPage(n)}
+              aria-current={page === n ? 'page' : undefined}
+              aria-label={n}
+              title={n}
             >
               <I size={18} />
               <span>{n}</span>
@@ -361,6 +372,9 @@ export default function App() {
               key={n}
               className={`nav ${page === n ? 'selected' : ''}`}
               onClick={() => setPage(n)}
+              aria-current={page === n ? 'page' : undefined}
+              aria-label={n}
+              title={n}
             >
               <I size={18} />
               <span>{n}</span>
@@ -374,7 +388,7 @@ export default function App() {
             <div>
               <b>System status</b>
               <small>
-                <i /> AI Engine Connected
+                <i className={apiState !== 'connected' ? 'status-offline' : ''} /> {apiState === 'connected' ? 'Backend connected' : apiState === 'offline' ? 'Backend unavailable' : 'Connecting…'}
               </small>
             </div>
           </div>
@@ -424,7 +438,7 @@ export default function App() {
               <span>{soundEnabled ? 'Alert Sound ON' : 'Muted'}</span>
             </button>
 
-            <button className="icon-btn" title="Refresh data" onClick={refresh}>
+            <button className="icon-btn" title="Refresh data" aria-label="Refresh data" onClick={refresh}>
               <RefreshCw size={16} />
             </button>
             <div className="avatar">OV</div>
@@ -434,7 +448,7 @@ export default function App() {
         {/* Content */}
         <div className="content">
           {error && (
-            <div className="error">
+            <div className="error" role="alert">
               <AlertTriangle size={18} />
               <span>{error}</span>
               <button onClick={refresh}>Retry</button>
@@ -442,10 +456,10 @@ export default function App() {
           )}
 
           {toast && (
-            <div className="toast">
+            <div className="toast" role="status">
               <CheckCircle2 size={18} />
               <span>{toast}</span>
-              <button onClick={() => setToast('')}>
+              <button aria-label="Dismiss notification" onClick={() => setToast('')}>
                 <X size={16} />
               </button>
             </div>
@@ -456,8 +470,8 @@ export default function App() {
             <>
               <Heading
                 eyebrow="SAFETY OPERATIONS / OVERVIEW"
-                title="Good morning, Operator"
-                desc="Live overview of workplace PPE compliance, cameras and recent safety alerts."
+                title="Safety overview"
+                desc="Review recorded violations, alerts and configured monitoring resources."
                 action={
                   <button className="btn primary" disabled={busy} onClick={simulate}>
                     <Plus size={16} /> Simulate violation
@@ -470,7 +484,7 @@ export default function App() {
                   ['Active violations', activeViolationsCount, 'Require immediate resolution', AlertTriangle, 'red'],
                   ['Total violations', viol.length, 'All recorded events', ClipboardList, 'amber'],
                   ['Active alerts', activeAlertsCount, 'Awaiting review in Alert Center', Siren, 'purple'],
-                  ['Configured cameras', cams.length, `${sites.length} worksites monitored`, Video, 'blue'],
+                  ['Configured cameras', cams.length, `${sites.length} registered sites`, Video, 'blue'],
                 ].map(([l, v, s, I, c]) => (
                   <div className="stat" key={l}>
                     <div className="stat-top">
@@ -528,7 +542,7 @@ export default function App() {
                     <Activity size={18} />
                   </div>
                   {[
-                    [Factory, 'Sites', sites.length, 'Monitored worksites'],
+                    [Factory, 'Sites', sites.length, 'Registered worksites'],
                     [Video, 'Cameras', cams.length, 'Configured video streams'],
                     [MapPin, 'Hazard zones', zones.length, 'PPE policy zones configured'],
                   ].map(([I, l, v, s]) => (
@@ -573,8 +587,8 @@ export default function App() {
             <>
               <Heading
                 eyebrow="CAMERA OPERATIONS & AI INFERENCE"
-                title="Live detection & compliance monitoring"
-                desc="Live PPE detection across Person, Helmet, and High-Visibility Vest with automated evidence capture."
+                title="Live monitoring"
+                desc="Select a site and camera to inspect detections and recorded violations."
                 action={
                   <button className="btn primary" onClick={simulate} disabled={busy}>
                     <Plus size={16} /> Simulate test event
@@ -890,7 +904,7 @@ export default function App() {
                       </div>
                       <div>
                         <small>MODEL</small>
-                        <b>Connected</b>
+                        <b>{TYPES.find((t) => t[0] === s.site_type)?.[1] || s.site_type}</b>
                       </div>
                     </div>
                     {cams
@@ -985,6 +999,8 @@ export default function App() {
                 </form>
               )}
 
+              <div className="panel form"><h2>Site PPE policy</h2><select value={policySite || ''} onChange={e => {const site = sites.find(s => String(s.id) === e.target.value); setPolicySite(e.target.value); setPolicyPpe(site?.required_ppe ? JSON.parse(site.required_ppe) : (DEFAULT_PPE[site?.site_type] || []));}}><option value="">Select a site</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>{policySite && <><p>Select all mandatory equipment. An empty selection means no PPE is mandatory.</p><PPEChoices selected={policyPpe} onChange={setPolicyPpe}/><button className="btn primary" onClick={() => act(() => api(`/sites/${policySite}/policy`, {method:'PATCH', body:JSON.stringify({required_ppe:policyPpe})}), 'Site policy saved.')}>Save site policy</button></>}</div>
+              {editingZone && <ROIEditor key={editingZone.id} zone={editingZone} apiBase={API} onCancel={() => setEditingZone(null)} onSave={async (id, data) => { await api(`/zones/${id}/configuration`, {method:'PATCH', body:JSON.stringify(data)}); setEditingZone(null); await refresh(); }} />}
               <div className="cards">
                 {zones.map((z) => (
                   <div className="panel zone-card" key={z.id}>
@@ -998,7 +1014,7 @@ export default function App() {
                         Required PPE: <strong>{z.required_ppe.replace(',', ' + ')}</strong>
                       </span>
                     </div>
-                    <Pill value="Hazard" />
+                    <button className="btn" onClick={() => setEditingZone(z)}>Configure boundary</button>
                   </div>
                 ))}
               </div>
