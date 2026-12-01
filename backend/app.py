@@ -17,6 +17,7 @@ from site_profiles import SITE_PPE, supported, process_boxes, normalize
 from roi_service import validate_geometry
 from monitoring_policy import resolve_camera, apply_policy
 from report_service import generate_report
+from ai_report_service import generate_ai_insights, AIReportError
 from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
 from pi_camera_worker import PiCameraWorker
 
@@ -887,6 +888,30 @@ def report_analysis():
         return err(str(exc))
     except LookupError as exc:
         return err(str(exc), 404)
+
+
+@app.post('/api/reports/ai-insights')
+def report_ai_insights():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return err('Send a JSON object.')
+    try:
+        period = payload.get('period', 'weekly')
+        raw_site = payload.get('site_id')
+        if isinstance(raw_site, bool):
+            raise ValueError('site_id must be a positive integer')
+        site_id = int(raw_site) if raw_site not in (None, '') else None
+        if site_id is not None and site_id <= 0:
+            raise ValueError('site_id must be a positive integer')
+        with dbconn() as db:
+            report = generate_report(db, period, site_id)
+        return jsonify({'method': 'openai', 'insights': generate_ai_insights(report)})
+    except ValueError as exc:
+        return err(str(exc))
+    except LookupError as exc:
+        return err(str(exc), 404)
+    except AIReportError as exc:
+        return err(str(exc), 503)
 
 
 @app.get("/api/reports/daily")

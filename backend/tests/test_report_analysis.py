@@ -37,3 +37,12 @@ class ReportAnalysisTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/reports/analysis?period=yearly').status_code, 400)
         self.assertEqual(self.client.get('/api/reports/analysis?site_id=999999').status_code, 404)
         self.assertEqual(self.client.get('/api/reports/analysis?site_id=abc').status_code, 400)
+
+    def test_ai_report_endpoint_falls_back_when_key_missing(self):
+        from unittest.mock import patch
+        import os
+        with patch.dict(os.environ, {'OPENAI_API_KEY': ''}):
+            response = self.client.post('/api/reports/ai-insights', json={'period':'weekly', 'site_id':self.site})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('not configured', response.get_json()['error'])
+        self.assertEqual(self.client.get('/api/reports/analysis?period=weekly').status_code, 200)

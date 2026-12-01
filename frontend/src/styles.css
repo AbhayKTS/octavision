@@ -2401,3 +2401,7 @@ main { min-width: 0; }
 .report-zone span { color: #6d7c91; line-height: 1.5; }
 @media (max-width: 780px) { .analysis-grid { grid-template-columns: 1fr; } }
 @media print { .sidebar, .topbar, footer, .report-controls { display: none !important; } main { margin: 0 !important; } .content { padding: 0 !important; } .analysis-report .panel { break-inside: avoid; box-shadow: none; } }
+
+.report-ai-choice { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: #34465f; font-weight: 700; font-size: 12px; }
+.report-ai-choice input { accent-color: #2768d7; }
+.ai-report-text { white-space: pre-wrap; }
