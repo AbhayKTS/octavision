@@ -7,12 +7,14 @@ import logging
 import threading
 import sqlite3, uuid
 import math
+import json
 
 import cv2
 import numpy as np
 # Ultralytics is lazy-loaded on first inference request
 from violation_service import ViolationManagementService
 from site_profiles import SITE_PPE, supported, process_boxes
+from roi_service import validate_geometry
 from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
 from pi_camera_worker import PiCameraWorker
 
@@ -49,6 +51,16 @@ def init_db():
         CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY, violation_id INTEGER NOT NULL REFERENCES violations(id) ON DELETE CASCADE, message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Active', created_at TEXT NOT NULL, acknowledged_at TEXT);
         CREATE TABLE IF NOT EXISTS model_registry(id INTEGER PRIMARY KEY, name TEXT NOT NULL, site_type TEXT NOT NULL, version TEXT NOT NULL, status TEXT NOT NULL, weights_path TEXT DEFAULT '');
         """)
+        # Additive migrations preserve existing deployments and historical events.
+        for table, column, declaration in (
+            ('zones', 'geometry', 'TEXT'),
+            ('zones', 'enabled', 'INTEGER NOT NULL DEFAULT 1'),
+            ('zones', 'updated_at', 'TEXT'),
+            ('sites', 'required_ppe', 'TEXT'),
+        ):
+            columns = {row[1] for row in d.execute(f"PRAGMA table_info({table})")}
+            if column not in columns:
+                d.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
         if d.execute("SELECT COUNT(*) FROM sites").fetchone()[0] == 0:
             t=now()
             d.execute("INSERT INTO sites(name,site_type,location,created_at) VALUES(?,?,?,?)",("Demo Construction Site","construction","Local demo",t))
@@ -264,6 +276,18 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45):
         "detections": detections,
     }, None
 
+def _pending_configuration(d, camera_id):
+    """Fail closed while new policy/geometry storage is not yet enforced."""
+    camera = d.execute('SELECT c.id, s.required_ppe FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=?', (camera_id,)).fetchone()
+    if not camera:
+        return None
+    if camera['required_ppe'] is not None:
+        return 'Configured site PPE policy is not yet enforced; monitoring is disabled.'
+    if d.execute('SELECT 1 FROM zones WHERE updated_at IS NOT NULL AND (camera_id=? OR (camera_id IS NULL AND site_id=(SELECT site_id FROM cameras WHERE id=?))) LIMIT 1', (camera_id, camera_id)).fetchone():
+        return 'Configured zone settings are not yet enforced; monitoring is disabled.'
+    return None
+
+
 @app.get("/api/health")
 def health(): return jsonify({"ok":True,"service":"OctaVision API","time":now()})
 
@@ -302,6 +326,20 @@ def model_infer():
     except (ValueError, TypeError):
         return err("confidence and iou must be numbers.")
 
+    camera_id = payload.get('camera_id')
+    if camera_id not in (None, ''):
+        try:
+            camera_id = int(camera_id)
+        except (ValueError, TypeError):
+            return err('camera_id must be an integer.')
+        with dbconn() as d:
+            camera = d.execute('SELECT s.site_type FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=?', (camera_id,)).fetchone()
+            if not camera:
+                return err('Camera not found.', 404)
+            pending = _pending_configuration(d, camera_id)
+            if pending:
+                return err(pending, 409)
+        payload['site_type'] = camera['site_type']
     site_type = _resolve_site_type(payload.get("site_type", "construction"))
     if not site_type:
         return err("site_type must be one of construction, chemical, road, mining, general.")
@@ -365,6 +403,36 @@ def add_site():
     with dbconn() as d:
         cur=d.execute("INSERT INTO sites(name,site_type,location,created_at) VALUES(?,?,?,?)",(name,typ,loc,now())); d.commit()
         return jsonify(obj(d.execute("SELECT * FROM sites WHERE id=?",(cur.lastrowid,)).fetchone())),201
+
+PPE_CATALOG = frozenset(p for requirements in SITE_PPE.values() for p in requirements)
+
+
+def _parse_ppe(value):
+    if isinstance(value, str):
+        value = [x.strip() for x in value.split(',') if x.strip()]
+    if not isinstance(value, list) or any(not isinstance(x, str) or x not in PPE_CATALOG for x in value):
+        raise ValueError('required_ppe must be a list of supported equipment identifiers.')
+    if len(set(value)) != len(value):
+        raise ValueError('required_ppe must not contain duplicates.')
+    return value
+
+
+@app.patch('/api/sites/<int:sid>/policy')
+def update_site_policy(sid):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or 'required_ppe' not in payload:
+        return err('required_ppe is required.')
+    try:
+        ppe = _parse_ppe(payload['required_ppe']) if payload['required_ppe'] is not None else None
+    except ValueError as exc:
+        return err(str(exc))
+    with dbconn() as d:
+        cur = d.execute('UPDATE sites SET required_ppe=? WHERE id=?', (json.dumps(ppe) if ppe is not None else None, sid))
+        if not cur.rowcount:
+            return err('Site not found.', 404)
+        d.commit()
+    return jsonify({'id': sid, 'required_ppe': ppe})
+
 
 @app.get("/api/cameras")
 def cameras():
@@ -454,6 +522,35 @@ def add_zone():
         if cid and not d.execute("SELECT id FROM cameras WHERE id=? AND site_id=?",(cid,sid)).fetchone(): return err("Camera must belong to selected site.")
         cur=d.execute("INSERT INTO zones(site_id,camera_id,name,required_ppe,created_at) VALUES(?,?,?,?,?)",(sid,cid,name,ppe,now())); d.commit()
         return jsonify(obj(d.execute("SELECT z.*,s.name site_name,c.name camera_name FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE z.id=?",(cur.lastrowid,)).fetchone())),201
+
+@app.patch('/api/zones/<int:zid>/configuration')
+def configure_zone(zid):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not payload:
+        return err('Send a configuration object.')
+    if set(payload) - {'geometry', 'enabled', 'required_ppe'}:
+        return err('Unknown configuration field.')
+    values = {}
+    try:
+        if 'geometry' in payload:
+            values['geometry'] = json.dumps(validate_geometry(payload['geometry'])) if payload['geometry'] is not None else None
+        if 'enabled' in payload:
+            if not isinstance(payload['enabled'], bool):
+                return err('enabled must be a boolean.')
+            values['enabled'] = int(payload['enabled'])
+        if 'required_ppe' in payload:
+            values['required_ppe'] = ','.join(_parse_ppe(payload['required_ppe']))
+    except ValueError as exc:
+        return err(str(exc))
+    values['updated_at'] = now()
+    with dbconn() as d:
+        cur = d.execute('UPDATE zones SET ' + ', '.join(k + '=?' for k in values) + ' WHERE id=?', (*values.values(), zid))
+        if not cur.rowcount:
+            return err('Zone not found.', 404)
+        d.commit()
+        zone = obj(d.execute('SELECT * FROM zones WHERE id=?', (zid,)).fetchone())
+    return jsonify(zone)
+
 
 @app.get("/api/violations")
 def violations():
@@ -560,6 +657,9 @@ def violation_from_inference():
             return err("Camera must belong to selected site.")
         if zid and not d.execute("SELECT id FROM zones WHERE id=? AND site_id=? AND (camera_id IS NULL OR camera_id=?)", (zid, sid, cid)).fetchone():
             return err("Zone must belong to selected site and camera.")
+        pending = _pending_configuration(d, cid)
+        if pending:
+            return err(pending, 409)
         allowed = SITE_PPE.get(site["site_type"], ())
     for detection in detections:
         if not isinstance(detection, dict):
@@ -670,6 +770,10 @@ def ingest_detection():
             zone = d.execute("SELECT id FROM zones WHERE id=? AND site_id=? AND (camera_id IS NULL OR camera_id=?)", (zid, sid, cid)).fetchone()
             if not zone:
                 return err("Zone not found for this site/camera.", 404)
+
+        pending = _pending_configuration(d, cid)
+        if pending:
+            return err(pending, 409)
 
         if normalized == "helmet_detected":
             return jsonify({

@@ -31,12 +31,11 @@ def normalize(label):
 def supported(names, site_type):
     labels = {normalize(n) for n in (names.values() if isinstance(names, dict) else names)}
     required = SITE_PPE.get(site_type, SITE_PPE['construction'])
-    can_detect_person = 'person' in labels
     res = {}
     for p in required:
         present = p in labels
-        # Direct class detection or person-PPE compliance association for primary gear (helmet, vest)
-        missing = ('no_' + p in labels) or (can_detect_person and p in {'helmet', 'vest'} and present)
+        # A missed positive detection is not evidence of absence.
+        missing = 'no_' + p in labels
         res[p] = {'present': present, 'missing': missing}
     return res
 
@@ -108,74 +107,23 @@ def process_boxes(boxes, names, site_type):
             item['violation_type'] = label[3:]
         detections.append(item)
 
-    # ── Person-PPE Association & Compliance Analysis ──
-    # If a person is detected on site, verify mandatory PPE (helmet, vest)
+    # A person is compliant only when every required item is visibly associated.
+    # Missing positive detections are uncertain, never synthetic violations.
     persons = [d for d in detections if d['normalized_label'] == 'person']
-    helmets = [d for d in detections if d['normalized_label'] == 'helmet']
-    vests = [d for d in detections if d['normalized_label'] == 'vest']
-    explicit_no_helmets = [d for d in detections if d['normalized_label'] == 'no_helmet']
-    explicit_no_vests = [d for d in detections if d['normalized_label'] == 'no_vest']
-
-    for p_item in persons:
-        p_box = p_item['bbox']
-        pw = max(p_box['x2'] - p_box['x1'], 1)
-        ph = max(p_box['y2'] - p_box['y1'], 1)
-        p_conf = p_item['confidence']
-
-        # Skip tiny background figures where head/torso are indistinguishable
-        if ph < 35 or pw < 20:
-            continue
-
-        # Helmet compliance
-        has_helmet = any(_is_gear_on_person(h['bbox'], p_box, 'helmet') for h in helmets)
-        has_explicit_no_h = any(_is_gear_on_person(nh['bbox'], p_box, 'no_helmet') for nh in explicit_no_helmets)
-        if 'helmet' in required and not has_helmet and not has_explicit_no_h:
-            hx1 = int(p_box['x1'] + 0.15 * pw)
-            hx2 = int(p_box['x2'] - 0.15 * pw)
-            if hx2 <= hx1:
-                hx1, hx2 = p_box['x1'], p_box['x2']
-            hy1 = int(p_box['y1'])
-            hy2 = int(p_box['y1'] + 0.28 * ph)
-            v_item = {
-                'class_name': 'no_helmet',
-                'normalized_label': 'no_helmet',
-                'confidence': round(min(0.92, max(0.72, p_conf)), 4),
-                'bbox': {'x1': hx1, 'y1': hy1, 'x2': hx2, 'y2': hy2},
-                'is_violation': True,
-                'violation_type': 'helmet',
-                'label_text': 'NO HELMET',
-                'deduced': True,
-            }
-            detections.append(v_item)
-            counts['no_helmet'] += 1
-
-        # Vest compliance
-        has_vest = any(_is_gear_on_person(v['bbox'], p_box, 'vest') for v in vests)
-        has_explicit_no_v = any(_is_gear_on_person(nv['bbox'], p_box, 'no_vest') for nv in explicit_no_vests)
-        if 'vest' in required and not has_vest and not has_explicit_no_v:
-            vx1 = int(p_box['x1'] + 0.10 * pw)
-            vx2 = int(p_box['x2'] - 0.10 * pw)
-            if vx2 <= vx1:
-                vx1, vx2 = p_box['x1'], p_box['x2']
-            vy1 = int(p_box['y1'] + 0.22 * ph)
-            vy2 = int(p_box['y1'] + 0.65 * ph)
-            v_item = {
-                'class_name': 'no_vest',
-                'normalized_label': 'no_vest',
-                'confidence': round(min(0.90, max(0.68, p_conf)), 4),
-                'bbox': {'x1': vx1, 'y1': vy1, 'x2': vx2, 'y2': vy2},
-                'is_violation': True,
-                'violation_type': 'vest',
-                'label_text': 'NO VEST',
-                'deduced': True,
-            }
-            detections.append(v_item)
-            counts['no_vest'] += 1
-
-        # Full PPE check
-        person_has_helmet = ('helmet' not in required) or has_helmet
-        person_has_vest = ('vest' not in required) or has_vest
-        if person_has_helmet and person_has_vest:
+    for person in persons:
+        observed = {
+            p for p in required
+            if any(d['normalized_label'] == p and _is_gear_on_person(d['bbox'], person['bbox'], p)
+                   for d in detections)
+        }
+        explicit_missing = {
+            p for p in required
+            if any(d['normalized_label'] == 'no_' + p and _is_gear_on_person(d['bbox'], person['bbox'], 'no_' + p)
+                   for d in detections)
+        }
+        person['compliance'] = ('violation' if explicit_missing else
+                                'compliant' if set(required).issubset(observed) else 'uncertain')
+        if person['compliance'] == 'compliant':
             counts['full_ppe'] += 1
 
     return counts, detections
