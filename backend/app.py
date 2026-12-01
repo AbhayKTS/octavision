@@ -535,9 +535,14 @@ def configure_zone(zid):
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not payload:
         return err('Send a configuration object.')
-    if set(payload) - {'geometry', 'enabled', 'required_ppe'}:
+    if set(payload) - {'geometry', 'enabled', 'required_ppe', 'camera_id'}:
         return err('Unknown configuration field.')
     values = {}
+    if 'camera_id' in payload:
+        camera_id = payload['camera_id']
+        if isinstance(camera_id, bool) or not isinstance(camera_id, int) or camera_id <= 0:
+            return err('camera_id must be a positive integer.')
+        values['camera_id'] = camera_id
     try:
         if 'geometry' in payload:
             values['geometry'] = json.dumps(validate_geometry(payload['geometry'])) if payload['geometry'] is not None else None
@@ -551,6 +556,14 @@ def configure_zone(zid):
         return err(str(exc))
     values['updated_at'] = now()
     with dbconn() as d:
+        existing = d.execute('SELECT site_id, camera_id FROM zones WHERE id=?', (zid,)).fetchone()
+        if not existing:
+            return err('Zone not found.', 404)
+        if 'camera_id' in values:
+            if not d.execute('SELECT 1 FROM cameras WHERE id=? AND site_id=?', (values['camera_id'], existing['site_id'])).fetchone():
+                return err('Camera must belong to selected site.')
+            if values['camera_id'] != existing['camera_id'] and not payload.get('geometry'):
+                return err('Draw a boundary for the selected camera.')
         cur = d.execute('UPDATE zones SET ' + ', '.join(k + '=?' for k in values) + ' WHERE id=?', (*values.values(), zid))
         if not cur.rowcount:
             return err('Zone not found.', 404)

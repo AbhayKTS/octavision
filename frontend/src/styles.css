@@ -2307,7 +2307,7 @@ main { min-width: 0; }
 .roi-toolbar select { border: 1px solid #dce4ef; border-radius: 8px; background: white; padding: 9px 30px 9px 10px; color: #344257; }
 .roi-toolbar span { color: #68778d; font-size: 12px; }
 .roi-canvas { position: relative; width: 100%; max-width: 760px; background: #182331; border-radius: 12px; overflow: hidden; }
-.roi-canvas img { width: 100%; height: 100%; display: block; }
+.roi-canvas img, .roi-canvas video { width: 100%; height: 100%; display: block; }
 .roi-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .roi-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #b8c6d7; font-size: 13px; }
 .roi-warning { max-width: 760px; padding: 10px 12px; border: 1px solid #f3d6a2; border-radius: 8px; background: #fff8e9; color: #80581c; font-size: 12px; line-height: 1.5; }

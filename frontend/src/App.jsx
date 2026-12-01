@@ -1005,7 +1005,7 @@ export default function App() {
               )}
 
               <div className="panel form"><h2>Site PPE policy</h2><select value={policySite || ''} onChange={e => {const site = sites.find(s => String(s.id) === e.target.value); setPolicySite(e.target.value); setPolicyPpe(site?.required_ppe ? JSON.parse(site.required_ppe) : (DEFAULT_PPE[site?.site_type] || []));}}><option value="">Select a site</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>{policySite && <><p>Select all mandatory equipment. An empty selection means no PPE is mandatory.</p><PPEChoices selected={policyPpe} onChange={setPolicyPpe}/><button className="btn primary" onClick={() => act(() => api(`/sites/${policySite}/policy`, {method:'PATCH', body:JSON.stringify({required_ppe:policyPpe})}), 'Site policy saved.')}>Save site policy</button></>}</div>
-              {editingZone && <ROIEditor key={editingZone.id} zone={editingZone} apiBase={API} onCancel={() => setEditingZone(null)} onSave={async (id, data) => { await api(`/zones/${id}/configuration`, {method:'PATCH', body:JSON.stringify(data)}); setEditingZone(null); await refresh(); }} />}
+              {editingZone && <ROIEditor key={editingZone.id} zone={editingZone} cameras={cams} apiBase={API} onCancel={() => setEditingZone(null)} onSave={async (id, data) => { await api(`/zones/${id}/configuration`, {method:'PATCH', body:JSON.stringify(data)}); setEditingZone(null); await refresh(); }} />}
               <div className="cards">
                 {zones.map((z) => (
                   <div className="panel zone-card" key={z.id}>

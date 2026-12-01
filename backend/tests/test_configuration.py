@@ -45,3 +45,21 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(self.client.patch(f'/api/sites/{self.site}/policy', json={'required_ppe': ['goggles', 'respirator']}).status_code, 200)
         with app.dbconn() as db:
             self.assertTrue(app._pending_configuration(db, self.camera))
+
+    def test_reassign_camera_requires_same_site_and_new_geometry(self):
+        with app.dbconn() as db:
+            db.execute("INSERT INTO sites(name,site_type,created_at) VALUES('Other', 'general', ?)", (app.now(),))
+            other = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+            db.execute("INSERT INTO cameras(site_id,name,created_at) VALUES(?, 'Other cam', ?)", (other, app.now()))
+            other_camera = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+            db.execute("INSERT INTO cameras(site_id,name,source_type,created_at) VALUES(?, 'Webcam', 'webcam', ?)", (self.site, app.now()))
+            webcam = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+            db.commit()
+        url = f'/api/zones/{self.zone}/configuration'
+        roi = {'type':'rectangle', 'x':0, 'y':0, 'width':.5, 'height':1}
+        self.assertEqual(self.client.patch(url, json={'camera_id': other_camera, 'geometry': roi}).status_code, 400)
+        self.assertEqual(self.client.patch(url, json={'camera_id': webcam}).status_code, 400)
+        self.assertEqual(self.client.patch(url, json={'camera_id': True, 'geometry': roi}).status_code, 400)
+        response = self.client.patch(url, json={'camera_id': webcam, 'geometry': roi})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['camera_id'], webcam)
