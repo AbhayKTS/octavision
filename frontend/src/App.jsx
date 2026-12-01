@@ -124,6 +124,10 @@ export default function App() {
   const [alerts, setAlerts] = useState([]);
   const [models, setModels] = useState([]);
   const [report, setReport] = useState(null);
+  const [reportPeriod, setReportPeriod] = useState('weekly');
+  const [reportSite, setReportSite] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState('');
 
   const [error, setError] = useState('');
   const [apiState, setApiState] = useState('connecting');
@@ -290,11 +294,15 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    if (page === 'Reports') {
-      api('/reports/daily').then(setReport).catch((e) => setError(e.message));
-    }
-  }, [page, viol.length]);
+  async function generateReport() {
+    setReportBusy(true); setReportError('');
+    try {
+      const params = new URLSearchParams({ period: reportPeriod });
+      if (reportSite) params.set('site_id', reportSite);
+      setReport(await api(`/reports/analysis?${params}`));
+    } catch (e) { setReportError(e.message); }
+    finally { setReportBusy(false); }
+  }
 
   // Filtered violations
   const filteredViolations = useMemo(() => {
@@ -1009,7 +1017,11 @@ export default function App() {
               )}
 
               <div className="panel form"><h2>Site PPE policy</h2><select value={policySite || ''} onChange={e => {const site = sites.find(s => String(s.id) === e.target.value); setPolicySite(e.target.value); setPolicyPpe(site?.required_ppe ? JSON.parse(site.required_ppe) : (DEFAULT_PPE[site?.site_type] || []));}}><option value="">Select a site</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>{policySite && <><p>Select all mandatory equipment. An empty selection means no PPE is mandatory.</p><PPEChoices selected={policyPpe} onChange={setPolicyPpe}/><button className="btn primary" onClick={() => act(() => api(`/sites/${policySite}/policy`, {method:'PATCH', body:JSON.stringify({required_ppe:policyPpe})}), 'Site policy saved.')}>Save site policy</button></>}</div>
-              {editingZone && <ROIEditor key={editingZone.id} zone={editingZone} cameras={cams} apiBase={API} onCancel={() => setEditingZone(null)} onSave={async (id, data) => { await api(`/zones/${id}/configuration`, {method:'PATCH', body:JSON.stringify(data)}); setEditingZone(null); await refresh(); }} />}
+              {editingZone && <ROIEditor key={editingZone.id} zone={editingZone} cameras={cams} apiBase={API} onAddWebcam={async (siteId) => {
+                const camera = await api('/cameras', {method: 'POST', body: JSON.stringify({site_id: siteId, name: 'Laptop webcam', source_type: 'webcam'})});
+                setCams(current => [...current.filter(c => c.id !== camera.id), camera]);
+                return camera;
+              }} onCancel={() => setEditingZone(null)} onSave={async (id, data) => { await api(`/zones/${id}/configuration`, {method:'PATCH', body:JSON.stringify(data)}); setEditingZone(null); await refresh(); }} />}
               <div className="cards">
                 {zones.map((z) => (
                   <div className="panel zone-card" key={z.id}>
@@ -1079,60 +1091,25 @@ export default function App() {
           {/* ── Page: Reports ── */}
           {page === 'Reports' && (
             <>
-              <Heading
-                eyebrow="COMPLIANCE INTELLIGENCE"
-                title="Daily reports"
-                desc="Daily violation analytics and resolution totals grouped by worksite."
-                action={
-                  <button className="btn secondary" onClick={() => api('/reports/daily').then(setReport).catch((e) => setError(e.message))}>
-                    <Activity size={15} /> Refresh report
-                  </button>
-                }
-              />
-              <div className="report-banner">
-                <FileText />
-                <div>
-                  <b>Daily compliance summary</b>
-                  <small>Report date: {report?.date || 'Today'}</small>
+              <Heading eyebrow="SAFETY ANALYSIS" title="Weekly & monthly reports" desc="Generate a report from recorded events and current zone settings." />
+              <section className="panel form report-controls">
+                <div className="form-grid">
+                  <Field label="Report period"><select value={reportPeriod} onChange={e => {setReportPeriod(e.target.value); setReport(null);}}><option value="weekly">Last 7 days</option><option value="monthly">Last 30 days</option></select></Field>
+                  <Field label="Site"><select value={reportSite} onChange={e => {setReportSite(e.target.value); setReport(null);}}><option value="">All sites</option>{sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></Field>
                 </div>
-                <strong>
-                  {report?.total_violations ?? '—'}
-                  <small>total events</small>
-                </strong>
-              </div>
-
-              <section className="panel table-panel">
-                <div className="panel-title">
-                  <div>
-                    <h2>Site breakdown</h2>
-                    <p>Open and resolved compliance events</p>
-                  </div>
-                </div>
-                {report ? (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>SITE</th>
-                        <th>TOTAL</th>
-                        <th>OPEN</th>
-                        <th>RESOLVED</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.by_site.map((r) => (
-                        <tr key={r.site_name}>
-                          <td>{r.site_name}</td>
-                          <td>{r.violations || 0}</td>
-                          <td>{r.open_violations || 0}</td>
-                          <td>{r.resolved_violations || 0}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <Empty title="Report loading" text="Fetching daily summary." />
-                )}
+                <div className="form-actions"><button className="btn primary" onClick={generateReport} disabled={reportBusy}>{reportBusy ? 'Generating…' : 'Generate report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print / Save PDF</button>}</div>
+                {reportError && <p role="alert">{reportError}</p>}
               </section>
+              {!report && <Empty title="Generate an analysis" text="Choose a period and site to review recorded events and current zone setup." />}
+              {report && <div className="analysis-report">
+                <div className="report-banner"><FileText /><div><b>{report.period === 'weekly' ? 'Weekly' : 'Monthly'} safety report</b><small>{report.start_date} to {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</small></div><strong>{report.total_events}<small>recorded events</small></strong></div>
+                <p className="report-method">Rule-based analysis of model and adapter events. {report.excluded_test_events} simulated/test event(s) excluded. Generated {fmt(report.generated_at)}.</p>
+                <div className="analysis-grid"><section className="panel report-panel"><h2>Event status</h2><p>{report.open_events} currently open · {report.resolved_events} resolved</p><small>Status is current at generation time.</small></section><section className="panel report-panel"><h2>Equipment breakdown</h2>{report.by_equipment.length ? report.by_equipment.map(item => <p key={item.equipment}>{item.equipment.replaceAll('_', ' ')}: <b>{item.count}</b></p>) : <p>No recorded model or adapter events.</p>}</section></div>
+                <section className="panel report-panel"><h2>Insights & recommended checks</h2><ul>{report.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>
+                <section className="panel report-panel"><h2>Zone checks</h2><p>Current configuration, not historical monitoring status.</p>{report.zone_checks.length ? report.zone_checks.map(zone => <div className="report-zone" key={zone.zone_id}><b>{zone.site} · {zone.zone}</b><span>{zone.issues.length ? zone.issues.join(' ') : 'Boundary, camera assignment and enabled status are configured.'}</span></div>) : <p>No zones configured in this scope.</p>}</section>
+                <section className="panel report-panel"><h2>Recent recorded events</h2>{report.recent_events.length ? report.recent_events.map(event => <div className="report-zone" key={event.id}><b>{event.ppe_type.replaceAll('_', ' ')} · {event.status}</b><span>{event.site_name} / {event.camera_name} / {event.zone_name} · {fmt(event.occurred_at)}</span></div>) : <p>No model or adapter events in this period.</p>}</section>
+                <section className="panel report-panel"><h2>Report limitations</h2><ul>{report.limitations.map(item => <li key={item}>{item}</li>)}</ul></section>
+              </div>}
             </>
           )}
         </div>

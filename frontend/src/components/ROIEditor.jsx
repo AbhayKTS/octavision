@@ -9,7 +9,7 @@ export function PPEChoices({ selected, onChange }) {
   </label>)}</div>;
 }
 
-export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCancel }) {
+export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCancel, onAddWebcam }) {
   const old = zone.geometry ? JSON.parse(zone.geometry) : null;
   const [mode, setMode] = useState(old?.type || 'rectangle');
   const [geometry, setGeometry] = useState(old);
@@ -17,7 +17,7 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   const [start, setStart] = useState(null);
   const [ratio, setRatio] = useState('16 / 9');
   const [cameraId, setCameraId] = useState(zone.camera_id ? String(zone.camera_id) : '');
-  const camera = cameras.find(c => String(c.id) === cameraId && c.site_id === zone.site_id);
+  const camera = cameras.find(c => String(c.id) === cameraId && String(c.site_id) === String(zone.site_id));
   const [preview, setPreview] = useState('idle');
   const [previewMessage, setPreviewMessage] = useState('');
   const videoRef = useRef(null);
@@ -61,6 +61,7 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   const [enabled, setEnabled] = useState(Boolean(zone.enabled));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [addingCamera, setAddingCamera] = useState(false);
   const point = e => { const r = e.currentTarget.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
   const rectangle = (a, b) => ({ type: 'rectangle', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]) });
   const down = e => {
@@ -71,6 +72,12 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   const up = e => { if (mode === 'rectangle' && start) { setGeometry(rectangle(start, point(e))); setStart(null); } };
   const reset = () => { setGeometry(null); setPoints([]); setError(''); };
   const undo = () => { const next = points.slice(0, -1); setPoints(next); setGeometry(next.length >= 3 ? { type: 'polygon', points: next } : null); };
+  async function addWebcam() {
+    setAddingCamera(true); setError('');
+    try { const added = await onAddWebcam(zone.site_id); setCameraId(String(added.id)); reset(); }
+    catch (e) { setError(e.message); }
+    finally { setAddingCamera(false); }
+  }
   async function save() {
     setSaving(true); setError('');
     try { await onSave(zone.id, { geometry, enabled, required_ppe: ppe, camera_id: Number(cameraId) }); }
@@ -85,7 +92,8 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   const canSave = camera && geometry && (geometry.type !== 'rectangle' || (geometry.width > 0 && geometry.height > 0));
   return <section className="panel roi-editor" aria-labelledby="roi-editor-title">
     <div className="roi-heading"><div><span className="eyebrow">ZONE CONFIGURATION</span><h2 id="roi-editor-title">Configure {zone.name}</h2><p>Define the monitored area and its required equipment.</p></div><button type="button" className="btn secondary" onClick={onCancel}>Close</button></div>
-    <div className="roi-toolbar"><label htmlFor="zone-camera">Camera for this boundary</label><select id="zone-camera" value={cameraId} onChange={e => { setCameraId(e.target.value); reset(); }}><option value="">Select a camera</option>{cameras.filter(c => c.site_id === zone.site_id).map(c => <option key={c.id} value={c.id}>{c.name} ({c.source_type})</option>)}</select>{camera?.source_type === 'webcam' && <button type="button" className="btn secondary" onClick={startWebcam}>Start webcam preview</button>}</div>
+    <div className="roi-toolbar"><label htmlFor="zone-camera">Camera for this boundary</label><select id="zone-camera" value={cameraId} onChange={e => { setCameraId(e.target.value); reset(); }}><option value="">Select a camera</option>{cameras.filter(c => String(c.site_id) === String(zone.site_id)).map(c => <option key={c.id} value={c.id}>{c.name} ({c.source_type})</option>)}</select>{camera?.source_type === 'webcam' && <button type="button" className="btn secondary" onClick={startWebcam}>Start webcam preview</button>}</div>
+    {!cameras.some(c => String(c.site_id) === String(zone.site_id)) && <div className="roi-warning">No camera is registered for this site. Add a webcam here or register another source in Sites &amp; Cameras. <button type="button" className="btn secondary" disabled={addingCamera} onClick={addWebcam}>{addingCamera ? 'Adding…' : 'Add laptop webcam'}</button></div>}
     {camera?.source_type === 'simulated' && <p className="roi-warning">This is a simulated camera and has no live feed. Register or select a webcam in Sites &amp; Cameras.</p>}
     {camera?.source_type === 'rtsp' && <p className="roi-warning">RTSP preview is not supported here yet. Select a supported camera.</p>}
     <div className="roi-toolbar"><label htmlFor="boundary-type">Boundary shape</label><select id="boundary-type" value={mode} onChange={e => { setMode(e.target.value); reset(); }}><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select><span>{mode === 'rectangle' ? 'Drag across the frame to draw' : 'Click at least 3 corners'}</span></div>

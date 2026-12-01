@@ -2387,3 +2387,17 @@ main { min-width: 0; }
 .weekly-summary { display: flex; align-items: center; gap: 10px; padding: 0 20px; color: #516077; font-size: 11px; }
 .weekly-summary strong { color: #1c2d45; font-size: 26px; }
 .weekly-summary small { color: #8b779e; }
+
+.report-controls { margin-bottom: 22px; }
+.analysis-report { display: grid; gap: 16px; }
+.analysis-report .report-banner { margin-bottom: 0; }
+.report-method { margin: 0; color: #65758b; font-size: 12px; line-height: 1.5; }
+.analysis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.report-panel { padding: 22px; }
+.report-panel h2 { margin: 0 0 12px; color: #21324a; font-size: 15px; }
+.report-panel p, .report-panel li, .report-panel small { color: #5c6e84; font-size: 12px; line-height: 1.7; }
+.report-panel ul { margin: 0; padding-left: 20px; }
+.report-zone { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-top: 1px solid #edf1f6; font-size: 12px; }
+.report-zone span { color: #6d7c91; line-height: 1.5; }
+@media (max-width: 780px) { .analysis-grid { grid-template-columns: 1fr; } }
+@media print { .sidebar, .topbar, footer, .report-controls { display: none !important; } main { margin: 0 !important; } .content { padding: 0 !important; } .analysis-report .panel { break-inside: avoid; box-shadow: none; } }

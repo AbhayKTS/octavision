@@ -134,3 +134,9 @@ Once saved, frontend image upload and live camera inference can run with `Site m
 - Image evidence is not uploaded by this adapter yet; `snapshot_path` is only an optional reference field.
 - No live webcam/RTSP processing, authentication, polygon zone drawing, PDF export, or production security yet.
 - Flask listens on localhost only.
+
+### Zone cameras and analysis reports
+
+Each camera belongs to one site. For a new site, open **Hazard Zones → Configure boundary** and use **Add laptop webcam** if no camera is registered, or register the desired source under **Sites & Cameras** first. Select that camera, start its preview, and draw and save the boundary for that view. A browser webcam requires permission and a secure context (HTTPS or localhost); an RTSP source is not supported by the zone preview.
+
+**Reports** generates weekly (last seven UTC calendar days) or monthly (last 30 UTC calendar days) analyses for all sites or a selected site. The report counts saved `model` and `adapter` violation events, excludes `simulated` and `api_test` events, and checks the current zone configuration. Recommendations are deterministic rules derived from records, not AI-generated. Current zone checks do not prove historical monitoring or camera connectivity; recorded events do not establish compliance rates or model accuracy. Use the browser's Print / Save PDF option to export. The endpoint is `GET /api/reports/analysis?period=weekly|monthly&site_id=<optional id>`.

@@ -1,0 +1,67 @@
+"""Evidence-based summaries from saved events and current zone configuration."""
+import json
+from roi_service import validate_geometry
+from datetime import datetime, timedelta, timezone
+
+
+def generate_report(db, period, site_id=None):
+    if period not in ('weekly', 'monthly'):
+        raise ValueError('period must be weekly or monthly')
+    days = 7 if period == 'weekly' else 30
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=days - 1)
+    params = [start.isoformat(), end.isoformat()]
+    condition = "date(v.occurred_at) BETWEEN ? AND ? AND v.source IN ('model','adapter')"
+    if site_id is not None:
+        if not db.execute('SELECT 1 FROM sites WHERE id=?', (site_id,)).fetchone():
+            raise LookupError('Site not found.')
+        condition += ' AND v.site_id=?'
+        params.append(site_id)
+    rows = db.execute(f'''SELECT v.id,v.status,v.ppe_type,v.source,v.occurred_at,s.name site_name,
+                          COALESCE(c.name, 'Unknown camera') camera_name,
+                          COALESCE(z.name, 'Unassigned zone') zone_name
+                          FROM violations v JOIN sites s ON s.id=v.site_id
+                          LEFT JOIN cameras c ON c.id=v.camera_id LEFT JOIN zones z ON z.id=v.zone_id
+                          WHERE {condition} ORDER BY v.occurred_at DESC''', params).fetchall()
+    test_condition = "date(v.occurred_at) BETWEEN ? AND ? AND v.source IN ('simulated','api_test')"
+    if site_id is not None:
+        test_condition += ' AND v.site_id=?'
+    tests = db.execute(f'SELECT COUNT(*) FROM violations v WHERE {test_condition}', params).fetchone()[0]
+    counts = {}
+    for row in rows:
+        key = row['ppe_type']
+        counts[key] = counts.get(key, 0) + 1
+    breakdown = [{'equipment': k, 'count': v} for k, v in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
+    site_clause = ' WHERE s.id=?' if site_id is not None else ''
+    zone_rows = db.execute('''SELECT z.id,z.name,z.enabled,z.geometry,z.camera_id,s.name site_name,
+                            (SELECT COUNT(*) FROM cameras c WHERE c.site_id=s.id) camera_count
+                            FROM zones z JOIN sites s ON s.id=z.site_id''' + site_clause + ' ORDER BY s.name,z.name', ([site_id] if site_id is not None else [])).fetchall()
+    checks = []
+    for z in zone_rows:
+        issues = []
+        if not z['camera_count']: issues.append('No camera registered for this site.')
+        if z['camera_id'] is None: issues.append('No specific camera assigned; verify intended camera coverage.')
+        if not z['geometry']:
+            issues.append('Boundary is not configured.')
+        else:
+            try:
+                validate_geometry(json.loads(z['geometry']))
+            except (ValueError, TypeError):
+                issues.append('Boundary geometry is invalid.')
+        if not z['enabled']: issues.append('Zone is disabled.')
+        checks.append({'zone_id': z['id'], 'zone': z['name'], 'site': z['site_name'], 'issues': issues})
+    recommendations = []
+    if breakdown:
+        recommendations.append(f"Review the {breakdown[0]['count']} recorded {breakdown[0]['equipment'].replace('_', ' ')} event(s), including evidence and camera conditions.")
+    else:
+        recommendations.append('No model or adapter violations were recorded in this period; this alone does not establish compliance or camera coverage.')
+    if any(c['issues'] for c in checks): recommendations.append('Review the zone configuration issues listed below before relying on monitoring.')
+    if not checks: recommendations.append('No zones are configured in this scope; review site and camera setup.')
+    recommendations.append('Verify model coverage and validate detections against site footage; missing records do not prove PPE compliance.')
+    return {'period': period, 'start_date': start.isoformat(), 'end_date': end.isoformat(), 'timezone': 'UTC',
+            'generated_at': datetime.now(timezone.utc).isoformat(), 'method': 'rule_based',
+            'total_events': len(rows), 'open_events': sum(row['status'] == 'Open' for row in rows),
+            'resolved_events': sum(row['status'] == 'Resolved' for row in rows), 'excluded_test_events': tests,
+            'by_equipment': breakdown, 'recent_events': [dict(row) for row in rows[:10]],
+            'zone_checks': checks, 'recommendations': recommendations,
+            'limitations': ['Zone checks describe current configuration, not historical monitoring uptime.', 'Counts include model and adapter events only; simulated and API test events are excluded.', 'Compliance percentage and model accuracy cannot be determined from violation records alone.', 'Camera connectivity and model class compatibility were not checked.']}
