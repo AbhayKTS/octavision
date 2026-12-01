@@ -314,6 +314,9 @@ export default function App() {
   const activeViolationsCount = useMemo(() => viol.filter((v) => v.status === 'Open').length, [viol]);
   const resolvedViolationsCount = useMemo(() => viol.filter((v) => v.status === 'Resolved').length, [viol]);
   const activeAlertsCount = useMemo(() => alerts.filter((a) => a.status === 'Active').length, [alerts]);
+  const weeklyData = week(dash.daily_counts || []);
+  const weeklyTotal = weeklyData.reduce((sum, day) => sum + day.count, 0);
+  const weeklyTests = weeklyData.reduce((sum, day) => sum + day.test_count, 0);
 
   return (
     <div className="shell">
@@ -508,14 +511,15 @@ export default function App() {
                 <section className="panel">
                   <div className="panel-title">
                     <div>
-                      <h2>Violation activity</h2>
-                      <p>Recorded events over the last 7 days</p>
+                      <h2>Weekly violation activity</h2>
+                      <p>Last 7 calendar days · UTC · updates every 5 seconds</p>
                     </div>
-                    <span className="chip">Daily</span>
+                    <span className="chip">{apiState === 'connected' ? 'LIVE · 5s' : 'OFFLINE'}</span>
                   </div>
+                  <div className="weekly-summary"><strong>{apiState === 'connected' ? weeklyTotal : '—'}</strong><span>events this week<br /><small>{apiState === 'connected' ? `${weeklyTests} simulated / test` : 'Backend unavailable'}</small></span></div>
                   <div className="chart">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={week(dash.daily_counts || [])} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <AreaChart data={weeklyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <defs>
                           <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0%" stopColor="#e65353" stopOpacity=".24" />
@@ -526,15 +530,15 @@ export default function App() {
                         <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#8793a5' }} />
                         <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#8793a5' }} />
                         <Tooltip />
-                        <Area dataKey="count" type="monotone" stroke="#e65353" strokeWidth={2.5} fill="url(#fill)" />
+                        <Area name="All events" dataKey="count" type="monotone" stroke="#e65353" strokeWidth={2.5} fill="url(#fill)" /><Area name="Simulated / test" dataKey="test_count" type="monotone" stroke="#9477c7" strokeWidth={2} fill="transparent" />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
                   <div className="chart-foot">
                     <span>
-                      <i className="red-dot" /> Confirmed violations
+                      <i className="red-dot" /> Recorded events, including tests
                     </span>
-                    <span>Refreshes live</span>
+                    <span>UTC days · 5-second refresh</span>
                   </div>
                 </section>
 
@@ -1399,15 +1403,12 @@ function ViolationCardsList({ violations, onSelect, onResolve }) {
 }
 
 function week(rows) {
-  const map = new Map(rows.map((r) => [r.day, r.count]));
+  const map = new Map(rows.map((r) => [r.day, r]));
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
-    d.setDate(d.getDate() - 6 + i);
-    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    return {
-      day: k,
-      label: d.toLocaleDateString(undefined, { weekday: 'short' }),
-      count: map.get(k) || 0,
-    };
+    d.setUTCDate(d.getUTCDate() - 6 + i);
+    const k = d.toISOString().slice(0, 10);
+    const row = map.get(k) || {};
+    return { day: k, label: d.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' }), count: row.count || 0, test_count: row.test_count || 0 };
   });
 }

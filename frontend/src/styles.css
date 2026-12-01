@@ -2373,3 +2373,17 @@ main { min-width: 0; }
 .inference-diagnostics { margin: 12px 0 16px; padding: 12px 14px; border: 1px solid #d6e3f2; border-radius: 10px; background: #f6faff; color: #34465f; font-size: 12px; line-height: 1.5; }
 .inference-diagnostics p { margin: 5px 0; }
 .inference-diagnostics small { color: #5d6d83; }
+
+/* Detection results and weekly overview */
+.detection-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-top: 16px; }
+.detection-card { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 13px; border: 1px solid #dcebe5; border-radius: 12px; background: #f8fdfb; }
+.detection-card.missing { border-color: #f2d8d8; background: #fff9f9; }
+.detection-card-icon { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 10px; background: #e1f6eb; color: #178457; }
+.detection-card.missing .detection-card-icon { background: #ffebeb; color: #d64747; }
+.detection-card strong { display: block; color: #25354b; font-size: 13px; text-transform: capitalize; }
+.detection-card small { display: block; margin-top: 3px; color: #718197; font-size: 10px; }
+.detection-alert { color: #c84b4b; margin-left: auto; flex-shrink: 0; }
+.detection-empty { margin-top: 16px; padding: 15px; border: 1px dashed #d8e1ed; border-radius: 10px; color: #708096; background: #fafcff; font-size: 12px; line-height: 1.5; }
+.weekly-summary { display: flex; align-items: center; gap: 10px; padding: 0 20px; color: #516077; font-size: 11px; }
+.weekly-summary strong { color: #1c2d45; font-size: 26px; }
+.weekly-summary small { color: #8b779e; }

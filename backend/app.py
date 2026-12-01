@@ -404,7 +404,12 @@ def dashboard():
             "sites":d.execute("SELECT COUNT(*) FROM sites").fetchone()[0],
             "cameras":d.execute("SELECT COUNT(*) FROM cameras").fetchone()[0]}
         recent=d.execute("""SELECT v.*,s.name site_name,c.name camera_name,z.name zone_name FROM violations v JOIN sites s ON s.id=v.site_id LEFT JOIN cameras c ON c.id=v.camera_id LEFT JOIN zones z ON z.id=v.zone_id ORDER BY v.id DESC LIMIT 8""").fetchall()
-        daily=d.execute("""SELECT date(occurred_at) day,COUNT(*) count FROM violations WHERE occurred_at >= datetime('now','-6 days') GROUP BY date(occurred_at) ORDER BY day""").fetchall()
+        daily=d.execute("""SELECT date(occurred_at) day, COUNT(*) count,
+            SUM(CASE WHEN source IN ('model', 'adapter') THEN 1 ELSE 0 END) model_count,
+            SUM(CASE WHEN source IN ('simulated', 'api_test') THEN 1 ELSE 0 END) test_count,
+            SUM(CASE WHEN source NOT IN ('model', 'adapter', 'simulated', 'api_test') OR source IS NULL THEN 1 ELSE 0 END) other_count
+            FROM violations WHERE date(occurred_at) BETWEEN date('now','-6 days') AND date('now')
+            GROUP BY date(occurred_at) ORDER BY day""").fetchall()
     return jsonify({"stats":stats,"recent_violations":[obj(x) for x in recent],"daily_counts":[obj(x) for x in daily]})
 
 @app.get("/api/sites")

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { HardHat, Shirt, Hand, Glasses, Shield, Wind, Footprints, UserRound, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 
 const BOX_COLORS = {
   helmet: '#36b37e',
@@ -165,16 +166,23 @@ function CamIcon({ size = 12 }) {
   );
 }
 
-/* ── PPE Icon Tile ──────────────────────────────────────────────── */
-function PpeTile({ label, value, tone, Icon }) {
-  return (
-    <div className={`ppe-tile ${tone}`}>
-      <div className="ppe-tile-dot" />
-      <div className="ppe-tile-icon"><Icon size={16} /></div>
-      <div className="ppe-tile-label">{label}</div>
-      <div className="ppe-tile-count">{value ?? '—'}</div>
-    </div>
-  );
+/* Show actual detections only; an absent tile is not proof of compliance. */
+const EQUIPMENT_ICONS = { person: UserRound, helmet: HardHat, vest: Shirt, gloves: Hand, goggles: Glasses, face_shield: Shield, respirator: Wind, chemical_suit: Shirt, protective_boots: Footprints };
+function DetectionCards({ result, emptyMessage }) {
+  if (!result) return <div className="detection-empty">{emptyMessage}</div>;
+  const entries = Object.entries(result.counts || {}).filter(([key, value]) => key !== 'full_ppe' && key !== 'uncertain' && typeof value === 'number' && value > 0);
+  if (!entries.length) return <div className="detection-empty">No supported detections in this frame. This does not confirm compliance.</div>;
+  return <div className="detection-results" aria-label="Current detections">{entries.map(([key, value]) => {
+    const missing = key.startsWith('no_');
+    const type = missing ? key.slice(3) : key;
+    const Icon = EQUIPMENT_ICONS[type] || Shield;
+    const label = type === 'person' ? (value === 1 ? 'person' : 'people') : type.replaceAll('_', ' ');
+    return <div className={`detection-card ${missing ? 'missing' : ''}`} key={key}>
+      <span className="detection-card-icon"><Icon size={19} /></span>
+      <div><strong>{value} {missing ? 'no ' : ''}{label}</strong><small>{missing ? 'Missing-PPE class detected' : 'Detected'}</small></div>
+      {missing && <AlertTriangle className="detection-alert" size={16} aria-hidden="true" />}
+    </div>;
+  })}</div>;
 }
 
 /* ── Radar Placeholder ──────────────────────────────────────────── */
@@ -349,8 +357,6 @@ export default function ModelInferencePanel({
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
   }, []);
 
-  const uploadCounts = useMemo(() => uploadResult?.counts || {}, [uploadResult]);
-  const liveCounts = useMemo(() => liveResult?.counts || {}, [liveResult]);
 
   /* ── show violation banner with auto-dismiss ── */
   function showViolation(v) {
@@ -425,6 +431,7 @@ export default function ModelInferencePanel({
   function stopCamera() {
     loopRef.current = false;
     setLiveRunning(false);
+    setLiveResult(null);
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -644,15 +651,7 @@ export default function ModelInferencePanel({
           </div>
         )}
 
-        <div className="ppe-tile-grid">
-          <PpeTile label="Persons" value={uploadCounts.person} tone="info" Icon={PersonIcon} />
-          {(modelStatus?.required_ppe || []).map((ppe) => (
-            <div key={ppe}>
-              <PpeTile label={ppe.replaceAll('_', ' ')} value={modelStatus?.capabilities?.[ppe]?.present ? uploadCounts[ppe] : '—'} tone="ok" Icon={HardHatIcon} />
-              <PpeTile label={`No ${ppe.replaceAll('_', ' ')}`} value={modelStatus?.capabilities?.[ppe]?.missing ? uploadCounts[`no_${ppe}`] : '—'} tone="bad" Icon={NoHelmetIcon} />
-            </div>
-          ))}
-        </div>
+        <DetectionCards result={uploadResult} emptyMessage="Run image analysis to see detections here." />
       </section>
 
       {/* ── Live Camera Detection ── */}
@@ -766,15 +765,7 @@ export default function ModelInferencePanel({
           </div>
         )}
 
-        <div className="ppe-tile-grid">
-          <PpeTile label="Persons" value={liveCounts.person} tone="info" Icon={PersonIcon} />
-          {(liveResult?.required_ppe || []).map((ppe) => (
-            <div key={ppe}>
-              <PpeTile label={ppe.replaceAll('_', ' ')} value={liveResult?.capabilities?.[ppe]?.present ? liveCounts[ppe] : '—'} tone="ok" Icon={HardHatIcon} />
-              <PpeTile label={`No ${ppe.replaceAll('_', ' ')}`} value={liveResult?.capabilities?.[ppe]?.missing ? liveCounts[`no_${ppe}`] : '—'} tone="bad" Icon={NoHelmetIcon} />
-            </div>
-          ))}
-        </div>
+        <DetectionCards result={liveRunning ? liveResult : null} emptyMessage="Start live detection to see current detections." />
       </section>
     </div>
   );
