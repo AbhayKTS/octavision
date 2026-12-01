@@ -1,0 +1,11 @@
+# Baseline and ROI work in progress
+
+Baseline: `bb810715e67712ea2384c74778fa757725054f48` on `main`, checked against the cloned remote on 2026-12-01. Development branch: `feature/roi-ppe-policy`.
+
+The baseline backend suite passed 17 tests using a local Python environment with Flask, Flask-Cors, NumPy, headless OpenCV, and requests. The frontend production build passed after installing dependencies with a writable npm cache. Vite reported bundle-size and dependency directive warnings. No model weights were present in the checkout; Ultralytics and physical Raspberry Pi inference were not tested. The Pi status test could not connect to the configured stream. No training or physical hardware verification was performed.
+
+The schema at baseline includes sites, cameras, zones, violations, alerts and model_registry. Zones have no geometry. Backend inference and APIs are in `backend/app.py`, policy/detection processing in `backend/site_profiles.py`, event management in `backend/violation_service.py`, and Pi integration in `backend/pi_config.py` and `backend/pi_camera_worker.py`. The principal frontend is `frontend/src/App.jsx` and `frontend/src/components/ModelInferencePanel.jsx`.
+
+The initial ROI service validates normalized rectangles and polygons and tests bottom-center person membership. It is a standalone foundation only: it is not integrated with persistence, inference, APIs, the frontend, or alerts. Consequently it does not yet protect monitoring from outside-ROI events. No database or API changes have been made. Do not interpret passing tests as validation of ROI enforcement or operational safety. Current inference can infer missing helmet/vest from non-detection and assign synthetic confidence; this is unsafe and must be corrected as part of the policy and inference work. Legacy ingestion paths also need enforcement and consolidation.
+
+Next: add backward-compatible zone geometry migrations and API validation, integrate worker membership and authoritative policy resolution across all live event paths, implement the editor and policy UI, then perform end-to-end regression testing. The baseline project roadmap and pasted project requirements provide further acceptance criteria.
