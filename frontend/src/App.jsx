@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   Activity,
+  ArrowUpRight,
   AlertTriangle,
   Bell,
   BellOff,
@@ -468,34 +469,38 @@ export default function App() {
           {/* ── Page: Overview ── */}
           {page === 'Overview' && (
             <>
-              <Heading
-                eyebrow="SAFETY OPERATIONS / OVERVIEW"
-                title="Safety overview"
-                desc="Review recorded violations, alerts and configured monitoring resources."
-                action={
-                  <button className="btn primary" disabled={busy} onClick={simulate}>
-                    <Plus size={16} /> Simulate violation
-                  </button>
-                }
-              />
-
-              <div className="stats">
-                {[
-                  ['Active violations', activeViolationsCount, 'Require immediate resolution', AlertTriangle, 'red'],
-                  ['Total violations', viol.length, 'All recorded events', ClipboardList, 'amber'],
-                  ['Active alerts', activeAlertsCount, 'Awaiting review in Alert Center', Siren, 'purple'],
-                  ['Configured cameras', cams.length, `${sites.length} registered sites`, Video, 'blue'],
-                ].map(([l, v, s, I, c]) => (
-                  <div className="stat" key={l}>
-                    <div className="stat-top">
-                      {l}
-                      <span className={`stat-icon ${c}`}>
-                        <I size={18} />
-                      </span>
-                    </div>
-                    <strong>{v}</strong>
-                    <small>{s}</small>
+              <section className="overview-hero" aria-labelledby="overview-title">
+                <div className="overview-copy">
+                  <div className="overview-eyebrow"><span /> OPERATIONS OVERVIEW</div>
+                  <h1 id="overview-title">Your safety workspace,<br /><em>at a glance.</em></h1>
+                  <p>Review activity across your sites and take the next step from one place.</p>
+                  <div className="overview-actions">
+                    <button className="btn primary overview-primary" onClick={() => setPage('Live Monitoring')}><Video size={16} /> Open live monitoring</button>
+                    <button className="overview-link" onClick={() => setPage('Sites & Cameras')}>Manage sites <ArrowUpRight size={14} aria-hidden="true" /></button>
                   </div>
+                </div>
+                <div className="overview-status">
+                  <div className="overview-status-top"><span>WORKSPACE STATUS</span><Activity size={17} /></div>
+                  <div className={`overview-connection ${apiState}`}><i />{apiState === 'connected' ? 'Backend connected' : apiState === 'offline' ? 'Backend unavailable' : 'Connecting'}</div>
+                  <p>{apiState === 'connected' ? 'Dashboard data updates every 5 seconds.' : 'Connect the backend to view current activity.'}</p>
+                  <div className="overview-divider" />
+                  <div className="overview-status-bottom"><span>Configured sites</span><strong>{apiState === 'connected' ? sites.length : '—'}</strong></div>
+                </div>
+              </section>
+
+              <div className="overview-section-title"><div><span>AT A GLANCE</span><h2>Workspace snapshot</h2></div><small>Recorded activity</small></div>
+              <div className="stats overview-stats">
+                {[
+                  ['Open violations', activeViolationsCount, 'Review open events', AlertTriangle, 'red', 'Violations'],
+                  ['Total violations', viol.length, 'View recorded events', ClipboardList, 'amber', 'Violations'],
+                  ['Active alerts', activeAlertsCount, 'Check alert center', Siren, 'purple', 'Alert Center'],
+                  ['Configured cameras', cams.length, `${sites.length} registered sites`, Video, 'blue', 'Sites & Cameras'],
+                ].map(([l, v, s, I, c, target]) => (
+                  <button type="button" className="stat overview-stat" key={l} onClick={() => setPage(target)} aria-label={`${l}: ${apiState === 'connected' ? v : 'unavailable'}. ${s}`}>
+                    <div className="stat-top">{l}<span className={`stat-icon ${c}`}><I size={18} /></span></div>
+                    <strong>{apiState === 'connected' ? v : '—'}</strong>
+                    <small>{s}<ArrowUpRight size={14} aria-hidden="true" /></small>
+                  </button>
                 ))}
               </div>
 
@@ -537,7 +542,7 @@ export default function App() {
                   <div className="panel-title">
                     <div>
                       <h2>System monitoring</h2>
-                      <p>Workplace resources active</p>
+                      <p>Registered monitoring resources</p>
                     </div>
                     <Activity size={18} />
                   </div>
@@ -554,7 +559,7 @@ export default function App() {
                         <b>{l}</b>
                         <small>{s}</small>
                       </div>
-                      <strong>{v}</strong>
+                      <strong>{apiState === 'connected' ? v : '—'}</strong>
                     </div>
                   ))}
                   <button className="text-link" onClick={() => setPage('Sites & Cameras')}>
