@@ -28,9 +28,9 @@ def normalize(label):
     key = str(label).strip().lower().replace(' ', '_').replace('-', '_')
     return ALIASES.get(key, key)
 
-def supported(names, site_type):
+def supported(names, site_type, required_ppe=None):
     labels = {normalize(n) for n in (names.values() if isinstance(names, dict) else names)}
-    required = SITE_PPE.get(site_type, SITE_PPE['construction'])
+    required = required_ppe if required_ppe is not None else SITE_PPE.get(site_type, SITE_PPE['construction'])
     res = {}
     for p in required:
         present = p in labels
@@ -81,8 +81,8 @@ def _is_gear_on_person(gear_box, person_box, gear_type):
     return _boxes_overlap_fraction(gear_box, person_box) > 0.20
 
 
-def process_boxes(boxes, names, site_type):
-    required = SITE_PPE.get(site_type, SITE_PPE['construction'])
+def process_boxes(boxes, names, site_type, required_ppe=None):
+    required = required_ppe if required_ppe is not None else SITE_PPE.get(site_type, SITE_PPE['construction'])
     counts = {p: 0 for p in required}
     counts.update({'no_' + p: 0 for p in required})
     counts.update({'person': 0, 'full_ppe': 0})

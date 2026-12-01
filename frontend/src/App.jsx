@@ -32,9 +32,11 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import ModelInferencePanel from './components/ModelInferencePanel';
+import ROIEditor, { PPEChoices } from './components/ROIEditor';
 
 const API_BASE = (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const API = `${API_BASE}/api`;
+const DEFAULT_PPE = { general:['helmet','vest'], construction:['helmet','vest','gloves'], road:['helmet','vest','gloves'], chemical:['gloves','goggles','face_shield','respirator','chemical_suit','protective_boots'], mining:['helmet','vest','gloves','protective_boots','respirator'] };
 const TYPES = [
   ['construction', 'Construction Site'],
   ['road', 'Road Construction'],
@@ -142,6 +144,9 @@ export default function App() {
   const [camForm, setCamForm] = useState({ site_id: '', name: '', source_type: 'simulated', source_url: '' });
   const [zoneForm, setZoneForm] = useState({ site_id: '', camera_id: '', name: '', required_ppe: 'helmet' });
   const [form, setForm] = useState('');
+  const [editingZone, setEditingZone] = useState(null);
+  const [policySite, setPolicySite] = useState(null);
+  const [policyPpe, setPolicyPpe] = useState([]);
 
   const lastAlertId = useRef(null);
   const soundRef = useRef(true);
@@ -985,6 +990,8 @@ export default function App() {
                 </form>
               )}
 
+              <div className="panel form"><h2>Site PPE policy</h2><select value={policySite || ''} onChange={e => {const site = sites.find(s => String(s.id) === e.target.value); setPolicySite(e.target.value); setPolicyPpe(site?.required_ppe ? JSON.parse(site.required_ppe) : (DEFAULT_PPE[site?.site_type] || []));}}><option value="">Select a site</option>{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>{policySite && <><p>Select all mandatory equipment. An empty selection means no PPE is mandatory.</p><PPEChoices selected={policyPpe} onChange={setPolicyPpe}/><button className="btn primary" onClick={() => act(() => api(`/sites/${policySite}/policy`, {method:'PATCH', body:JSON.stringify({required_ppe:policyPpe})}), 'Site policy saved.')}>Save site policy</button></>}</div>
+              {editingZone && <ROIEditor key={editingZone.id} zone={editingZone} apiBase={API} onCancel={() => setEditingZone(null)} onSave={async (id, data) => { await api(`/zones/${id}/configuration`, {method:'PATCH', body:JSON.stringify(data)}); setEditingZone(null); await refresh(); }} />}
               <div className="cards">
                 {zones.map((z) => (
                   <div className="panel zone-card" key={z.id}>
@@ -998,7 +1005,7 @@ export default function App() {
                         Required PPE: <strong>{z.required_ppe.replace(',', ' + ')}</strong>
                       </span>
                     </div>
-                    <Pill value="Hazard" />
+                    <button className="btn" onClick={() => setEditingZone(z)}>Configure boundary</button>
                   </div>
                 ))}
               </div>

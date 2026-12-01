@@ -15,6 +15,7 @@ import numpy as np
 from violation_service import ViolationManagementService
 from site_profiles import SITE_PPE, supported, process_boxes
 from roi_service import validate_geometry
+from monitoring_policy import resolve_camera, apply_policy
 from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
 from pi_camera_worker import PiCameraWorker
 
@@ -256,7 +257,7 @@ def _normalize_inference_label(raw_label):
     return INFERENCE_LABEL_MAP.get(key, key)
 
 
-def _run_inference(image, site_type="construction", conf=0.25, iou=0.45):
+def _run_inference(image, site_type="construction", conf=0.25, iou=0.45, config=None):
     model, weights_path, model_error = _get_model(site_type=site_type)
     if model_error:
         return None, model_error
@@ -264,13 +265,17 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45):
     # Dynamic threshold: reject noise < 0.22 while ensuring workers in profile are detected
     effective_conf = max(float(conf or 0.25), 0.22)
     result = model.predict(source=image, conf=effective_conf, iou=iou, verbose=False, max_det=60)[0]
-    counts, detections = process_boxes(result.boxes, result.names, site_type)
+    required = sorted(set(config['required_ppe']) | {p for z in config['zones'] for p in z['required_ppe']}) if config else None
+    counts, detections = process_boxes(result.boxes, result.names, site_type, required)
+    if config:
+        counts, detections = apply_policy(detections, config, int(result.orig_shape[1]), int(result.orig_shape[0]))
     return {
         "site_type": site_type,
         "weights_path": weights_path,
         "image": {"width": int(result.orig_shape[1]), "height": int(result.orig_shape[0])},
-        "required_ppe": list(SITE_PPE[site_type]),
-        "capabilities": supported(result.names, site_type),
+        "required_ppe": required if required is not None else list(SITE_PPE[site_type]),
+        "capabilities": supported(result.names, site_type, required),
+        "roi_warning": bool(config and not config["zones"]),
         "counts": counts,
         "has_violation": any(d["is_violation"] for d in detections),
         "detections": detections,
@@ -326,6 +331,7 @@ def model_infer():
     except (ValueError, TypeError):
         return err("confidence and iou must be numbers.")
 
+    config = None
     camera_id = payload.get('camera_id')
     if camera_id not in (None, ''):
         try:
@@ -333,13 +339,13 @@ def model_infer():
         except (ValueError, TypeError):
             return err('camera_id must be an integer.')
         with dbconn() as d:
-            camera = d.execute('SELECT s.site_type FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=?', (camera_id,)).fetchone()
-            if not camera:
+            try:
+                config = resolve_camera(d, camera_id)
+            except (ValueError, TypeError, KeyError):
+                return err('Invalid stored camera configuration.', 409)
+            if not config:
                 return err('Camera not found.', 404)
-            pending = _pending_configuration(d, camera_id)
-            if pending:
-                return err(pending, 409)
-        payload['site_type'] = camera['site_type']
+        payload['site_type'] = config['site_type']
     site_type = _resolve_site_type(payload.get("site_type", "construction"))
     if not site_type:
         return err("site_type must be one of construction, chemical, road, mining, general.")
@@ -350,7 +356,7 @@ def model_infer():
         return err("iou must be between 0 and 1.")
 
     try:
-        inference, infer_error = _run_inference(image, site_type=site_type, conf=conf, iou=iou)
+        inference, infer_error = _run_inference(image, site_type=site_type, conf=conf, iou=iou, config=config)
     except Exception as exc:
         return err(f"Inference failed: {exc}", 503)
     if infer_error:
@@ -371,8 +377,9 @@ def model_infer():
                     image_input=image,
                 )
                 recorded_violations = res.get("created", [])
-        except Exception as exc:
-            logger.warning(f"Error processing inference violations: {exc}")
+        except Exception:
+            logger.exception("Error processing inference violations")
+            return err("Could not persist detected violations.", 503)
 
     return jsonify({"ok": True, **inference, "recorded_violations": recorded_violations})
 
@@ -514,9 +521,10 @@ def add_zone():
     cid=x.get("camera_id")
     try: cid=int(cid) if cid not in ("",None) else None
     except (ValueError,TypeError): return err("Invalid camera.")
-    name=str(x.get("name","")).strip(); ppe=str(x.get("required_ppe","helmet"))
+    name=str(x.get("name","")).strip()
     if not name: return err("Zone name is required.")
-    if ppe not in {"helmet","vest","helmet,vest"}: return err("Invalid PPE requirement.")
+    try: ppe=','.join(_parse_ppe(x.get("required_ppe", "helmet")))
+    except ValueError as exc: return err(str(exc))
     with dbconn() as d:
         if not d.execute("SELECT id FROM sites WHERE id=?",(sid,)).fetchone(): return err("Site not found.")
         if cid and not d.execute("SELECT id FROM cameras WHERE id=? AND site_id=?",(cid,sid)).fetchone(): return err("Camera must belong to selected site.")
