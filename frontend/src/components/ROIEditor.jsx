@@ -74,7 +74,11 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   async function save() {
     setSaving(true); setError('');
     try { await onSave(zone.id, { geometry, enabled, required_ppe: ppe, camera_id: Number(cameraId) }); }
-    catch (e) { setError(e.message); }
+    catch (e) {
+      setError(e.message === 'Unknown configuration field.'
+        ? 'The backend is out of date. Pull the latest code and restart Flask, then try saving again. Your boundary has not been saved.'
+        : e.message);
+    }
     finally { setSaving(false); }
   }
   const shape = geometry?.type === 'rectangle' ? <rect x={geometry.x * 100} y={geometry.y * 100} width={geometry.width * 100} height={geometry.height * 100} /> : points.length ? <polygon points={points.map(p => p.map(n => n * 100).join(',')).join(' ')} /> : null;

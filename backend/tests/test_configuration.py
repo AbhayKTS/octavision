@@ -63,3 +63,15 @@ class ConfigurationTests(unittest.TestCase):
         response = self.client.patch(url, json={'camera_id': webcam, 'geometry': roi})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()['camera_id'], webcam)
+
+    def test_current_editor_payload_saves_without_unknown_field(self):
+        roi = {'type': 'rectangle', 'x': .1, 'y': .1, 'width': .7, 'height': .7}
+        response = self.client.patch(f'/api/zones/{self.zone}/configuration', json={
+            'camera_id': self.camera, 'geometry': roi, 'enabled': True,
+            'required_ppe': ['helmet', 'vest'],
+        })
+        self.assertEqual(response.status_code, 200)
+        saved = response.get_json()
+        self.assertEqual(saved['camera_id'], self.camera)
+        self.assertEqual(json.loads(saved['geometry']), roi)
+        self.assertEqual(saved['required_ppe'], 'helmet,vest')
