@@ -262,9 +262,8 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45, config=
     if model_error:
         return None, model_error
 
-    # Dynamic threshold: reject noise < 0.22 while ensuring workers in profile are detected
-    effective_conf = max(float(conf or 0.25), 0.22)
-    result = model.predict(source=image, conf=effective_conf, iou=iou, verbose=False, max_det=60)[0]
+    # Respect the requested threshold; lower values can increase false positives.
+    result = model.predict(source=image, conf=float(conf), iou=iou, verbose=False, max_det=60)[0]
     required = sorted(set(config['required_ppe']) | {p for z in config['zones'] for p in z['required_ppe']}) if config else None
     counts, detections = process_boxes(result.boxes, result.names, site_type, required)
     if config:

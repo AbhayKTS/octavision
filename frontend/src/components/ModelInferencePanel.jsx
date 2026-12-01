@@ -211,6 +211,8 @@ export default function ModelInferencePanel({
   const [selectedSiteId, setSelectedSiteId] = useState('');
   const siteType = sites.find((site) => String(site.id) === String(selectedSiteId))?.site_type || 'construction';
   const [selectedCamId, setSelectedCamId] = useState('');
+  const [confidence, setConfidence] = useState(0.25);
+  const confidenceRef = useRef(0.25);
 
   const [modelStatus, setModelStatus] = useState(null);
   const [statusError, setStatusError] = useState('');
@@ -369,7 +371,7 @@ export default function ModelInferencePanel({
       const formData = new FormData();
       formData.append('file', selectedFile);
       formData.append('site_type', siteType);
-      formData.append('confidence', '0.25');
+      formData.append('confidence', String(confidenceRef.current));
       formData.append('iou', '0.45');
       const response = await fetch(`${apiBase}/model/infer`, { method: 'POST', body: formData });
       const data = await response.json();
@@ -434,7 +436,7 @@ export default function ModelInferencePanel({
             source: 'rpi',
             camera_id: Number(selectedCamId),
             site_type: siteType,
-            confidence: 0.25,
+            confidence: confidenceRef.current,
             iou: 0.45,
           }),
         });
@@ -464,7 +466,7 @@ export default function ModelInferencePanel({
             image_data: imageData,
             camera_id: Number(selectedCamId) || null,
             site_type: siteType,
-            confidence: 0.25,
+            confidence: confidenceRef.current,
             iou: 0.45,
           }),
         });
@@ -534,6 +536,12 @@ export default function ModelInferencePanel({
             <span>Site model</span>
             <strong>{siteType} (from selected site)</strong>
           </label>
+        </div>
+
+        <div className="model-confidence-control">
+          <label htmlFor="model-confidence"><strong>Detection confidence</strong><span>{Math.round(confidence * 100)}%</span></label>
+          <input id="model-confidence" type="range" min="0.05" max="0.90" step="0.05" value={confidence} onChange={(event) => { const next = Number(event.target.value); confidenceRef.current = next; setConfidence(next); }} />
+          <small>Lower values may find more objects but can also increase false detections. Validate changes against representative footage before relying on alerts.</small>
         </div>
 
         <div className={`model-status-row${statusError ? ' err' : ''}`}>

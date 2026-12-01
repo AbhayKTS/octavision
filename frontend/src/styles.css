@@ -2363,3 +2363,9 @@ main { min-width: 0; }
 @media (max-width: 980px) { .overview-hero { grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; padding: 28px; } }
 @media (max-width: 700px) { .overview-hero { grid-template-columns: 1fr; padding: 24px; gap: 24px; } .overview-status { padding: 15px; } .overview-connection { margin-top: 14px; } .overview-divider { margin: 13px 0; } }
 @media (max-width: 480px) { .overview-copy h1 { font-size: 25px; } .overview-actions { gap: 12px; } .overview-hero { padding: 20px; border-radius: 15px; } .overview-section-title > small { display: none; } }
+
+.model-confidence-control { padding: 14px 16px; margin: 0 0 14px; border: 1px solid #dfe8f3; border-radius: 10px; background: #f8fbff; }
+.model-confidence-control label { display: flex; justify-content: space-between; color: #34445c; font-size: 12px; }
+.model-confidence-control label span { font-weight: 700; color: #2768d7; }
+.model-confidence-control input { width: 100%; margin: 10px 0 5px; accent-color: #2768d7; }
+.model-confidence-control small { display: block; color: #62738a; line-height: 1.5; }
