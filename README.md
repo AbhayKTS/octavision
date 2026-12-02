@@ -143,12 +143,17 @@ Each camera belongs to one site. For a new site, open **Hazard Zones → Configu
 
 ### BuildVision construction PPE model (optional)
 
-For the construction profile, [BuildVision v0.3](https://huggingface.co/constructelligence/construction-site-safety-hazards) can be installed and explicitly activated using the project Python environment:
+For all site profiles, [BuildVision v0.3](https://huggingface.co/constructelligence/construction-site-safety-hazards) can be installed and explicitly activated using the project Python environment:
 
 ```bash
 python tools/install_construction_model.py --activate
 ```
 
-Start the backend once before running this command so the local database and model registry exist; stop it before activating and restart it afterward. The installer downloads a revision-pinned checkpoint, verifies SHA-256, keeps existing model files, and records the previous construction registry entry in `weights/construction-registry-backup-*.json`. Only the construction profile is changed. On Windows, run the command with your project's active virtual environment. Install `backend/requirements-model.txt` if Ultralytics is not already installed.
+Start the backend once before running this command so the local database and model registry exist; stop it before activating and restart it afterward. The installer downloads a revision-pinned checkpoint, verifies SHA-256, keeps existing model files, and records the previous construction registry entry in `weights/construction-registry-backup-*.json`. The installer updates the construction registry entry, while inference uses this one verified checkpoint for every site type. On Windows, run the command with your project's active virtual environment. Install `backend/requirements-model.txt` if Ultralytics is not already installed.
 
 The checkpoint is a third-party, pretrained model, not a model trained by this project. Its weights are AGPL-3.0 licensed. Model card results are not guarantees for your cameras; validate class-wise performance using representative, held-out footage. This model does not cover all chemical or mining PPE. `no-mask` is intentionally ignored, and unsupported or missed detections must not be taken as proof of safety. Model weights and registry backups remain local and are ignored by Git.
+
+
+### Shared BuildVision model and new sites
+
+The same verified BuildVision v0.3 construction-trained checkpoint is used for every site profile; old registry paths and legacy weights are not used for inference. It is not a validated chemical or mining detector, and unsupported PPE cannot be verified. Each camera is registered to one site. When a new site has no camera, Live Monitoring offers **Add laptop webcam to this site**; then select it and configure that camera's boundary under Hazard Zones. Configure the boundary on the correct view and keep the person's bottom-center inside it. If detection is missing, check the live **Detection check** message and confidence threshold. RTSP live detection remains unsupported.

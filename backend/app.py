@@ -8,6 +8,7 @@ import threading
 import sqlite3, uuid
 import math
 import json
+import hashlib
 
 import cv2
 import numpy as np
@@ -131,23 +132,8 @@ COOLDOWN_LOCK = threading.Lock()
 
 SUPPORTED_SITE_TYPES = {"construction", "chemical", "road", "mining", "general"}
 
-SITE_MODEL_CANDIDATES = {
-    "construction": [
-        ROOT.parent / "runs" / "detect" / "runs" / "octavision" / "construction_v1" / "weights" / "best.pt",
-    ],
-    "chemical": [
-        ROOT.parent / "runs" / "detect" / "runs" / "octavision" / "chemical_v1" / "weights" / "best.pt",
-    ],
-    "road": [
-        ROOT.parent / "runs" / "detect" / "runs" / "octavision" / "road_v1" / "weights" / "best.pt",
-    ],
-    "mining": [
-        ROOT.parent / "runs" / "detect" / "runs" / "octavision" / "mining_v1" / "weights" / "best.pt",
-    ],
-    "general": [
-        ROOT.parent / "runs" / "detect" / "runs" / "octavision" / "general_v1" / "weights" / "best.pt",
-    ],
-}
+BUILDVISION_MODEL = ROOT.parent / 'weights' / 'buildvision-hazards-v0.3.pt'
+BUILDVISION_SHA256 = 'ab31a6b2ddcd21a081d6393a11e8062a058c218c333be11481fc0678a9c67e2e'
 
 def normalize_label(value):
     label = str(value or "").strip().lower().replace(" ", "_")
@@ -163,41 +149,27 @@ def _resolve_site_type(value):
     return site_type if site_type in SUPPORTED_SITE_TYPES else None
 
 
-def _connected_weights(site_type):
-    with dbconn() as d:
-        row = d.execute(
-            "SELECT weights_path FROM model_registry WHERE site_type=? ORDER BY id LIMIT 1",
-            (site_type,),
-        ).fetchone()
-    if row:
-        configured = Path(str(row["weights_path"] or "")).expanduser()
-        if configured and configured.is_file():
-            return configured
-
-    candidates = [ROOT.parent / "weights" / f"{site_type}.pt"] + SITE_MODEL_CANDIDATES.get(site_type, [])
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return None
-
-
 def _get_model(site_type="construction"):
-    weights_path = _connected_weights(site_type)
-    if not weights_path:
-        return None, None, f"No model weights found for site_type='{site_type}'. For construction, run python tools/install_construction_model.py --activate after initializing the database. Other profiles require compatible weights."
-
-    resolved = str(weights_path.resolve())
-    with MODEL_RUNTIME["lock"]:
-        key = f"{site_type}|{resolved}"
-        if key not in MODEL_RUNTIME["instances"]:
-            MODEL_RUNTIME["instances"] = {k: v for k, v in MODEL_RUNTIME["instances"].items() if not k.startswith(f"{site_type}|")}
-            try:
+    """Use the pinned public BuildVision model; never fall back to old weights."""
+    path = BUILDVISION_MODEL
+    if not path.is_file():
+        return None, None, 'BuildVision v0.3 is not installed. Run python tools/install_construction_model.py --activate from the project folder, then restart the backend.'
+    with MODEL_RUNTIME['lock']:
+        try:
+            stat = path.stat()
+            key = f'{path.resolve()}|{stat.st_size}|{stat.st_mtime_ns}'
+            if key not in MODEL_RUNTIME['instances']:
+                digest = hashlib.sha256()
+                with path.open('rb') as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                        digest.update(chunk)
+                if digest.hexdigest() != BUILDVISION_SHA256:
+                    return None, str(path), 'BuildVision model checksum mismatch. Check the installed file; old weights will not be loaded.'
                 from ultralytics import YOLO
-                MODEL_RUNTIME["instances"] = {key: YOLO(resolved)}
-            except Exception as exc:
-                return None, resolved, f"Could not load {site_type} model: {exc}"
-        model = MODEL_RUNTIME["instances"][key]
-    return model, resolved, None
+                MODEL_RUNTIME['instances'] = {key: YOLO(str(path.resolve()))}
+            return MODEL_RUNTIME['instances'][key], str(path.resolve()), None
+        except Exception as exc:
+            return None, str(path), f'Could not load BuildVision model: {exc}'
 
 
 def _is_rpi_camera(cid):
@@ -276,6 +248,7 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45, config=
         counts, detections = apply_policy(detections, config, int(result.orig_shape[1]), int(result.orig_shape[0]))
     return {
         "site_type": site_type,
+        "model_name": "BuildVision v0.3 (construction PPE)",
         "weights_path": weights_path,
         "image": {"width": int(result.orig_shape[1]), "height": int(result.orig_shape[0])},
         "required_ppe": required if required is not None else list(SITE_PPE[site_type]),
@@ -324,6 +297,7 @@ def model_status():
     return jsonify({
         "ready": model is not None,
         "site_type": site_type,
+        "model_name": "BuildVision v0.3 (construction PPE)",
         "weights_path": path,
         "required_ppe": list(SITE_PPE[site_type]),
         "capabilities": supported(model.names, site_type),

@@ -639,6 +639,11 @@ export default function App() {
                 sites={sites}
                 cams={cams}
                 zones={zones}
+                onAddWebcam={async (siteId) => {
+                  const camera = await api('/cameras', {method: 'POST', body: JSON.stringify({site_id: siteId, name: 'Laptop webcam', source_type: 'webcam'})});
+                  setCams(current => [...current.filter(c => c.id !== camera.id), camera]);
+                  return camera;
+                }}
                 onViolationDetected={(v) => {
                   refresh();
                   setToast(`Live violation captured: ${v.ppe_type.toUpperCase()} missing on ${v.camera_name || 'Camera'}`);
@@ -1074,13 +1079,12 @@ export default function App() {
               <Heading
                 eyebrow="AI ARCHITECTURE"
                 title="Model registry"
-                desc="Modular AI detection models powering decoupled violation management across multiple sites."
+                desc="The same construction-trained BuildVision v0.3 checkpoint is used for all site types."
               />
               <div className="note">
                 <Info size={17} />
                 <span>
-                  <b>Decoupled Violation Management Service</b> is active. All models (Construction, Chemical, Road, Mining)
-                  route violation events through the common duplicate suppression and evidence capture pipeline.
+                  <b>Shared model:</b> BuildVision v0.3. Check Live Monitoring for actual readiness and supported PPE. Chemical and mining suitability is not established. The entries below are legacy registry records and are not used to select inference weights.
                 </span>
               </div>
               <section className="panel table-panel">
@@ -1091,7 +1095,7 @@ export default function App() {
                       <th>SITE TYPE</th>
                       <th>VERSION</th>
                       <th>WEIGHTS PATH</th>
-                      <th>STATUS</th>
+                      <th>RECORDED STATUS</th>
                     </tr>
                   </thead>
                   <tbody>

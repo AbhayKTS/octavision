@@ -231,11 +231,13 @@ export default function ModelInferencePanel({
   sites = [],
   cams = [],
   zones = [],
+  onAddWebcam,
   onViolationDetected,
 }) {
   const [selectedSiteId, setSelectedSiteId] = useState('');
   const siteType = sites.find((site) => String(site.id) === String(selectedSiteId))?.site_type || 'construction';
   const [selectedCamId, setSelectedCamId] = useState('');
+  const [addingWebcam, setAddingWebcam] = useState(false);
   const [confidence, setConfidence] = useState(0.25);
   const confidenceRef = useRef(0.25);
 
@@ -409,6 +411,14 @@ export default function ModelInferencePanel({
 
   /* ── camera stream controls ── */
   async function startCamera() {
+    if (!selectedSiteId || !activeCam || String(activeCam.site_id) !== String(selectedSiteId)) {
+      setLiveError('Select a camera registered to this site first.');
+      return;
+    }
+    if (activeCam.source_type === 'rtsp') {
+      setLiveError('RTSP live monitoring is not supported yet. Select a webcam or Raspberry Pi camera.');
+      return;
+    }
     if (isRpi) {
       // Connect to Raspberry Pi 5 MJPEG relay stream - no browser webcam access needed
       setLiveEnabled(true);
@@ -425,6 +435,20 @@ export default function ModelInferencePanel({
       setLiveError('');
     } catch (err) {
       setLiveError(err.message || 'Unable to access camera.');
+    }
+  }
+
+  async function addWebcamForSite() {
+    if (!selectedSiteId || !onAddWebcam) return;
+    setAddingWebcam(true);
+    setLiveError('');
+    try {
+      const camera = await onAddWebcam(Number(selectedSiteId));
+      setSelectedCamId(String(camera.id));
+    } catch (err) {
+      setLiveError(err.message || 'Could not add webcam.');
+    } finally {
+      setAddingWebcam(false);
     }
   }
 
@@ -558,7 +582,7 @@ export default function ModelInferencePanel({
         <div className="model-actions">
           <label className="field model-site-field">
             <span>Site model</span>
-            <strong>{siteType} (from selected site)</strong>
+            <strong>BuildVision v0.3 · site policy: {siteType}</strong>
           </label>
         </div>
 
@@ -573,6 +597,7 @@ export default function ModelInferencePanel({
             {modelStatus?.ready ? 'Model connected' : 'Model not ready'}
           </span>
           <small>{modelStatus?.error || modelStatus?.weights_path || statusError || 'No weights configured yet.'}</small>
+          {modelStatus?.ready && <small>Shared construction-trained model for all sites. Unsupported PPE remains unverified; chemical and mining suitability is not established.</small>}
           {modelStatus?.capabilities && <small>Model classes: {Object.entries(modelStatus.capabilities).map(([ppe, support]) => `${ppe}: ${support.present ? 'present' : 'not supported'} / ${support.missing ? 'missing supported' : 'missing not supported'}`).join(' · ')}</small>}
         </div>
 
@@ -677,7 +702,8 @@ export default function ModelInferencePanel({
           </label>
           <label className="field">
             <span>Camera source</span>
-            <select disabled={liveRunning} value={selectedCamId} onChange={(e) => setSelectedCamId(e.target.value)}>
+            <select disabled={liveRunning || !activeSiteCams.length} value={selectedCamId} onChange={(e) => setSelectedCamId(e.target.value)}>
+              {!activeSiteCams.length && <option value="">No cameras registered for this site</option>}
               {activeSiteCams.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} {c.source_type === 'rpi' ? '— (Raspberry Pi 5)' : ''}
@@ -686,6 +712,10 @@ export default function ModelInferencePanel({
             </select>
           </label>
         </div>
+
+        {!activeSiteCams.length && selectedSiteId && <div className="roi-warning">No camera is registered for this site. Cameras and boundaries belong to a specific site. <button type="button" className="btn secondary" onClick={addWebcamForSite} disabled={addingWebcam}>{addingWebcam ? 'Adding…' : 'Add laptop webcam to this site'}</button></div>}
+        {activeCam?.source_type === 'simulated' && <p className="roi-warning">This is a demo camera entry; starting it uses your browser webcam. Select a registered webcam for real monitoring.</p>}
+        {activeCam?.source_type === 'rtsp' && <p className="roi-warning">RTSP live monitoring is not supported yet.</p>}
 
         {/* Raspberry Pi Hardware Status Bar */}
         {isRpi && (
@@ -703,7 +733,7 @@ export default function ModelInferencePanel({
 
         <div className="model-actions">
           {!liveEnabled ? (
-            <button className="btn primary" onClick={startCamera}>
+            <button className="btn primary" onClick={startCamera} disabled={!activeCam || activeCam.source_type === 'rtsp'}>
               <CamIcon size={14} /> {isRpi ? 'Start Pi 5 stream' : 'Start camera'}
             </button>
           ) : (
