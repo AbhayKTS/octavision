@@ -2405,3 +2405,9 @@ main { min-width: 0; }
 .report-ai-choice { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: #34465f; font-weight: 700; font-size: 12px; }
 .report-ai-choice input { accent-color: #2768d7; }
 .ai-report-text { white-space: pre-wrap; }
+
+.site-card-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 12px 0; }
+.site-edit-note { color: #65758b; font-size: 12px; line-height: 1.5; }
+.removed-sites { margin-top: 20px; padding: 18px; }
+.removed-site-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #edf1f5; }
+.removed-site-row small { display: block; margin-top: 4px; color: #718197; }

@@ -5,7 +5,7 @@ from site_profiles import SITE_PPE, _is_gear_on_person
 
 
 def resolve_camera(db, camera_id):
-    row = db.execute('SELECT c.id, c.site_id, s.site_type, s.required_ppe FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=?', (camera_id,)).fetchone()
+    row = db.execute('SELECT c.id, c.site_id, s.site_type, s.required_ppe FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND s.archived_at IS NULL', (camera_id,)).fetchone()
     if row is None:
         return None
     site_ppe = json.loads(row['required_ppe']) if row['required_ppe'] is not None else list(SITE_PPE[row['site_type']])

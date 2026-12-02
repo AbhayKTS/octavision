@@ -118,6 +118,9 @@ export default function App() {
   const [page, setPage] = useState('Overview');
   const [dash, setDash] = useState({ stats: {}, recent_violations: [], daily_counts: [] });
   const [sites, setSites] = useState([]);
+  const [archivedSites, setArchivedSites] = useState([]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [editingSiteId, setEditingSiteId] = useState(null);
   const [cams, setCams] = useState([]);
   const [zones, setZones] = useState([]);
   const [viol, setViol] = useState([]);
@@ -164,11 +167,12 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [d, s, c, z, v, a, m] = await Promise.all(
-        ['/dashboard', '/sites', '/cameras', '/zones', '/violations', '/alerts', '/models'].map(api)
+      const [d, s, c, z, v, a, m, archived] = await Promise.all(
+        ['/dashboard', '/sites', '/cameras', '/zones', '/violations', '/alerts', '/models', '/sites/archived'].map(api)
       );
       setDash(d);
       setSites(s);
+      setArchivedSites(archived);
       setCams(c);
       setZones(z);
       setViol(v);
@@ -230,12 +234,22 @@ export default function App() {
   const addSite = (e) => {
     e.preventDefault();
     act(async () => {
-      await api('/sites', { method: 'POST', body: JSON.stringify(siteForm) });
+      await api(editingSiteId ? `/sites/${editingSiteId}` : '/sites', { method: editingSiteId ? 'PATCH' : 'POST', body: JSON.stringify(siteForm) });
       setSiteForm({ name: '', site_type: 'construction', location: '' });
+      setEditingSiteId(null);
       setForm('');
-    }, 'Site created.');
+    }, editingSiteId ? 'Site updated.' : 'Site created.');
   };
 
+  const editSite = (site) => {
+    setSiteForm({ name: site.name, site_type: site.site_type, location: site.location || '' });
+    setEditingSiteId(site.id);
+    setForm('site');
+  };
+  const removeSite = (site) => {
+    if (!window.confirm(`Remove ${site.name} from active sites? Its cameras and zones will be hidden and monitoring will stop. Historical violations and evidence will be kept, and the site can be restored.`)) return;
+    act(() => api(`/sites/${site.id}`, {method: 'DELETE'}), 'Site removed. You can restore it from Removed sites.');
+  };
   const addCam = (e) => {
     e.preventDefault();
     act(async () => {
@@ -789,14 +803,14 @@ export default function App() {
                 title="Sites & cameras"
                 desc="Register worksites and configure camera sources for AI processing."
                 action={
-                  <button className="btn primary" onClick={() => setForm(form === 'site' ? '' : 'site')}>
+                  <button className="btn primary" onClick={() => { setEditingSiteId(null); setSiteForm({ name: '', site_type: 'construction', location: '' }); setForm(form === 'site' && !editingSiteId ? '' : 'site'); }}>
                     <Plus size={16} /> Add site
                   </button>
                 }
               />
               {form === 'site' && (
                 <form className="panel form" onSubmit={addSite}>
-                  <h2>New site</h2>
+                  <h2>{editingSiteId ? 'Edit site' : 'New site'}</h2>
                   <div className="form-grid">
                     <Field label="Site name">
                       <input
@@ -826,9 +840,11 @@ export default function App() {
                       />
                     </Field>
                   </div>
+                  {editingSiteId && <p className="site-edit-note">Changing the site type changes its selected model. Custom PPE settings remain in place; review them after saving.</p>}
                   <div className="form-actions">
+                    <button type="button" className="btn secondary" onClick={() => {setForm(''); setEditingSiteId(null);}}>Cancel</button>
                     <button className="btn primary" disabled={busy}>
-                      Save site
+                      {editingSiteId ? 'Save changes' : 'Save site'}
                     </button>
                   </div>
                 </form>
@@ -922,6 +938,7 @@ export default function App() {
                       </div>
                       <em>{TYPES.find((t) => t[0] === s.site_type)?.[1] || s.site_type}</em>
                     </div>
+                    <div className="site-card-actions"><button className="btn secondary tiny" onClick={() => editSite(s)} aria-label={`Edit ${s.name}`}>Edit</button><button className="btn secondary tiny" onClick={() => removeSite(s)} aria-label={`Remove ${s.name}`}>Remove</button></div>
                     <div className="site-numbers">
                       <div>
                         <small>CAMERAS</small>
@@ -949,6 +966,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
+              {archivedSites.length > 0 && <section className="panel removed-sites"><button className="text-link" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived}>{showArchived ? 'Hide' : 'Show'} removed sites ({archivedSites.length})</button>{showArchived && archivedSites.map(site => <div className="removed-site-row" key={site.id}><span><b>{site.name}</b><small>Removed from active monitoring</small></span><button className="btn secondary tiny" onClick={() => act(() => api(`/sites/${site.id}/restore`, {method:'POST'}), 'Site restored.')}>Restore</button></div>)}</section>}
             </>
           )}
 
