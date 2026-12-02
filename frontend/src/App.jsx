@@ -639,6 +639,7 @@ export default function App() {
                 sites={sites}
                 cams={cams}
                 zones={zones}
+                onConfigureZones={() => setPage('Hazard Zones')}
                 onAddWebcam={async (siteId) => {
                   const camera = await api('/cameras', {method: 'POST', body: JSON.stringify({site_id: siteId, name: 'Laptop webcam', source_type: 'webcam'})});
                   setCams(current => [...current.filter(c => c.id !== camera.id), camera]);

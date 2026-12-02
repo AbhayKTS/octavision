@@ -232,6 +232,7 @@ export default function ModelInferencePanel({
   cams = [],
   zones = [],
   onAddWebcam,
+  onConfigureZones,
   onViolationDetected,
 }) {
   const [selectedSiteId, setSelectedSiteId] = useState('');
@@ -268,6 +269,7 @@ export default function ModelInferencePanel({
   const captureRef = useRef(null);
   const streamRef = useRef(null);
   const loopRef = useRef(false);
+  const loopGenerationRef = useRef(0);
 
   // Raspberry Pi status
   const [piStatus, setPiStatus] = useState({ online: false, fps: 0, resolution: null });
@@ -355,6 +357,7 @@ export default function ModelInferencePanel({
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
   useEffect(() => () => {
     loopRef.current = false;
+    loopGenerationRef.current += 1;
     if (streamRef.current) streamRef.current.getTracks().forEach((track) => track.stop());
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
   }, []);
@@ -454,6 +457,9 @@ export default function ModelInferencePanel({
 
   function stopCamera() {
     loopRef.current = false;
+    loopGenerationRef.current += 1;
+    setLiveBusy(false);
+    setLiveError('');
     setLiveRunning(false);
     setLiveResult(null);
     if (streamRef.current) {
@@ -468,7 +474,7 @@ export default function ModelInferencePanel({
   }
 
   /* ── live frame inference loop ── */
-  async function inferLiveFrame() {
+  async function inferLiveFrame(generation) {
     const overlay = overlayRef.current;
     if (!overlay) return;
 
@@ -489,6 +495,7 @@ export default function ModelInferencePanel({
           }),
         });
         data = await response.json();
+        if (!loopRef.current || generation !== loopGenerationRef.current) return;
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
 
         const imgWidth = data.image?.width || 640;
@@ -519,6 +526,7 @@ export default function ModelInferencePanel({
           }),
         });
         data = await response.json();
+        if (!loopRef.current || generation !== loopGenerationRef.current) return;
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
 
         overlay.width = video.videoWidth;
@@ -540,18 +548,19 @@ export default function ModelInferencePanel({
         }
       }
     } catch (err) {
+      if (generation !== loopGenerationRef.current) return;
       setLiveError(err.message || 'Live detection failed.');
       loopRef.current = false;
       setLiveRunning(false);
     } finally {
-      setLiveBusy(false);
+      if (generation === loopGenerationRef.current) setLiveBusy(false);
     }
   }
 
-  function runLoop() {
-    if (!loopRef.current) return;
-    inferLiveFrame().finally(() => {
-      if (loopRef.current) window.setTimeout(runLoop, 850);
+  function runLoop(generation) {
+    if (!loopRef.current || generation !== loopGenerationRef.current) return;
+    inferLiveFrame(generation).finally(() => {
+      if (loopRef.current && generation === loopGenerationRef.current) window.setTimeout(() => runLoop(generation), 850);
     });
   }
 
@@ -559,12 +568,15 @@ export default function ModelInferencePanel({
     if (!liveEnabled) return;
     if (!selectedSiteId || !selectedCamId) { setLiveError('Select a site and its camera before starting detection.'); return; }
     loopRef.current = true;
+    const generation = ++loopGenerationRef.current;
     setLiveRunning(true);
-    runLoop();
+    runLoop(generation);
   }
 
   function stopLiveDetection() {
     loopRef.current = false;
+    loopGenerationRef.current += 1;
+    setLiveBusy(false);
     setLiveRunning(false);
   }
 
@@ -787,7 +799,11 @@ export default function ModelInferencePanel({
             ) : liveResult.diagnostics.raw_person_detections === 0 ? (
               <p>The model found no person in this frame. Check the camera view, lighting, model classes and confidence threshold.</p>
             ) : liveResult.diagnostics.persons_inside === 0 && liveResult.diagnostics.active_zones > 0 ? (
-              <p>The model found a person, but none are inside this camera’s active boundary. Check the green outline and stand with your full body inside it.</p>
+              <>
+                <p>The model detected a person, but their bounding box’s bottom-center is outside this camera’s green boundary. Only people inside the boundary are included in results.</p>
+                <p>Point the camera at the monitored floor area, or adjust this camera’s boundary in Hazard Zones. Make sure the person’s feet are visible within the outline.</p>
+                {onConfigureZones && <button type="button" className="btn secondary" onClick={onConfigureZones}>Configure boundary</button>}
+              </>
             ) : (
               <p>{liveResult.diagnostics.persons_inside} person(s) in the monitored area. {liveResult.diagnostics.active_zones > 0 ? 'The green outline shows the active boundary.' : 'No boundary is active; the full frame is monitored.'}</p>
             )}
