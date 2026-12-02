@@ -140,3 +140,15 @@ Once saved, frontend image upload and live camera inference can run with `Site m
 Each camera belongs to one site. For a new site, open **Hazard Zones → Configure boundary** and use **Add laptop webcam** if no camera is registered, or register the desired source under **Sites & Cameras** first. Select that camera, start its preview, and draw and save the boundary for that view. A browser webcam requires permission and a secure context (HTTPS or localhost); an RTSP source is not supported by the zone preview.
 
 **Reports** generates weekly (last seven UTC calendar days) or monthly (last 30 UTC calendar days) analyses for all sites or a selected site. The report counts saved `model` and `adapter` violation events, excludes `simulated` and `api_test` events, and checks the current zone configuration. Rule-based recommendations are always included. Optional OpenAI insights require `OPENAI_API_KEY` in the backend environment; `OCTAVISION_OPENAI_MODEL` can override the default `gpt-4.1-mini`. The API receives aggregate counts and anonymized current zone-issue counts, not site names, evidence or individual events. AI requests may incur charges; users can disable them in the report form. If the API is unavailable, the rule-based report remains available. Current zone checks do not prove historical monitoring or camera connectivity; recorded events do not establish compliance rates or model accuracy. Use the browser's Print / Save PDF option to export. The endpoint is `GET /api/reports/analysis?period=weekly|monthly&site_id=<optional id>`.
+
+### BuildVision construction PPE model (optional)
+
+For the construction profile, [BuildVision v0.3](https://huggingface.co/constructelligence/construction-site-safety-hazards) can be installed and explicitly activated using the project Python environment:
+
+```bash
+python tools/install_construction_model.py --activate
+```
+
+Start the backend once before running this command so the local database and model registry exist; stop it before activating and restart it afterward. The installer downloads a revision-pinned checkpoint, verifies SHA-256, keeps existing model files, and records the previous construction registry entry in `weights/construction-registry-backup-*.json`. Only the construction profile is changed. On Windows, run the command with your project's active virtual environment. Install `backend/requirements-model.txt` if Ultralytics is not already installed.
+
+The checkpoint is a third-party, pretrained model, not a model trained by this project. Its weights are AGPL-3.0 licensed. Model card results are not guarantees for your cameras; validate class-wise performance using representative, held-out footage. This model does not cover all chemical or mining PPE. `no-mask` is intentionally ignored, and unsupported or missed detections must not be taken as proof of safety. Model weights and registry backups remain local and are ignored by Git.

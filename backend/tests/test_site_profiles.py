@@ -48,3 +48,14 @@ class ConservativeComplianceTests(unittest.TestCase):
 
     def test_positive_helmet_is_not_absence_capability(self):
         self.assertFalse(supported({0: 'person', 1: 'helmet'}, 'general')['helmet']['missing'])
+
+class BuildVisionClassTests(unittest.TestCase):
+    def test_model_labels_map_to_supported_equipment(self):
+        names = {0:'person', 1:'hardhat', 2:'no-hardhat', 3:'safety vest', 4:'no-safety vest', 5:'gloves', 6:'safety shoes', 7:'goggles', 8:'no-goggles', 9:'no-gloves'}
+        caps = supported(names, 'construction', ['helmet', 'vest', 'gloves', 'goggles', 'protective_boots'])
+        for item in ('helmet', 'vest', 'gloves', 'goggles'):
+            self.assertEqual(caps[item], {'present': True, 'missing': True})
+        self.assertEqual(caps['protective_boots'], {'present': True, 'missing': False})
+        _, detections = process_boxes([Box(4), Box(6)], names, 'construction', ['vest','protective_boots'])
+        self.assertEqual([d['normalized_label'] for d in detections], ['no_vest', 'protective_boots'])
+        self.assertTrue(detections[0]['is_violation'])
