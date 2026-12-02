@@ -9,6 +9,9 @@ import sqlite3, uuid
 import math
 import json
 import hashlib
+import os
+import ipaddress
+import requests
 
 import cv2
 import numpy as np
@@ -28,7 +31,6 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 SNAPS = DATA / "snapshots"
 DB_PATH = DATA / "octavision.db"
-SNAPS.mkdir(parents=True, exist_ok=True)
 app = Flask(__name__)
 CORS(app, resources={r"/api/*": {"origins": "*"}})
 
@@ -45,6 +47,7 @@ def dbconn():
     return c
 
 def init_db():
+    SNAPS.mkdir(parents=True, exist_ok=True)
     violation_service.db_path = DB_PATH
     with dbconn() as d:
         d.executescript("""
@@ -285,12 +288,39 @@ def _pending_configuration(d, camera_id):
 def health(): return jsonify({"ok":True,"service":"OctaVision API","time":now()})
 
 
+def _pi_worker_request(path, *, payload=None, params=None):
+    """Call the configured Pi over a private IPv4/IPv6 address only."""
+    from urllib.parse import urlsplit
+    url = os.environ.get('OCTAVISION_PI_WORKER_URL', '').rstrip('/')
+    token = os.environ.get('OCTAVISION_PI_TOKEN', '')
+    if not url or not token:
+        raise ValueError('Pi worker URL and token must both be configured.')
+    parsed = urlsplit(url)
+    try:
+        address = ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        raise ValueError('Pi worker URL must use a private IP address.')
+    if parsed.scheme != 'http' or not (address.is_private or address.is_loopback) or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError('Pi worker URL must be an HTTP URL on the private LAN.')
+    session = requests.Session()
+    session.trust_env = False
+    response = session.request('POST' if payload is not None else 'GET', url + path,
+                               headers={'Authorization': 'Bearer ' + token}, json=payload,
+                               params=params, timeout=(3, 60), allow_redirects=False)
+    response.raise_for_status()
+    return response.json()
+
 @app.get("/api/model/status")
 def model_status():
     site_type = _resolve_site_type(request.args.get("site_type", "construction"))
     if not site_type:
         return err("site_type must be one of construction, chemical, road, mining, general.")
 
+    if os.environ.get('OCTAVISION_PI_WORKER_URL'):
+        try:
+            return jsonify(_pi_worker_request('/status', params={'site_type': site_type}))
+        except (ValueError, requests.RequestException) as exc:
+            return jsonify(ready=False, site_type=site_type, error='Pi inference worker unavailable. Check its connection and token.'), 200
     model, path, model_error = _get_model(site_type=site_type)
     if model_error:
         return jsonify({"ready": False, "site_type": site_type, "error": model_error}), 200
@@ -345,7 +375,17 @@ def model_infer():
         return err("iou must be between 0 and 1.")
 
     try:
-        inference, infer_error = _run_inference(image, site_type=site_type, conf=conf, iou=iou, config=config)
+        if os.environ.get('OCTAVISION_PI_WORKER_URL'):
+            encoded, jpeg = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            if not encoded:
+                return err('Could not encode frame for Pi inference.', 503)
+            inference = _pi_worker_request('/infer', payload={
+                'image': base64.b64encode(jpeg.tobytes()).decode('ascii'),
+                'site_type': site_type, 'confidence': conf, 'iou': iou, 'config': config,
+            })
+            infer_error = None
+        else:
+            inference, infer_error = _run_inference(image, site_type=site_type, conf=conf, iou=iou, config=config)
     except Exception as exc:
         return err(f"Inference failed: {exc}", 503)
     if infer_error:
@@ -919,6 +959,8 @@ def report_analysis():
 
 @app.post('/api/reports/ai-insights')
 def report_ai_insights():
+    if os.environ.get('OCTAVISION_LOCAL_ONLY') == '1':
+        return err('OpenAI insights are disabled in local-only mode.', 403)
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return err('Send a JSON object.')
