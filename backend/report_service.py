@@ -1,5 +1,6 @@
 """Evidence-based summaries from saved events and current zone configuration."""
 import json
+from collections import Counter
 from roi_service import validate_geometry
 from datetime import datetime, timedelta, timezone
 
@@ -17,7 +18,7 @@ def generate_report(db, period, site_id=None):
             raise LookupError('Site not found.')
         condition += ' AND v.site_id=?'
         params.append(site_id)
-    rows = db.execute(f'''SELECT v.id,v.status,v.ppe_type,v.source,v.occurred_at,s.name site_name,
+    rows = db.execute(f'''SELECT v.id,v.status,v.ppe_type,v.source,v.occurred_at,v.site_id,v.camera_id,v.zone_id,v.snapshot_path,date(v.occurred_at) event_day,s.name site_name,
                           COALESCE(c.name, 'Unknown camera') camera_name,
                           COALESCE(z.name, 'Unassigned zone') zone_name
                           FROM violations v JOIN sites s ON s.id=v.site_id
@@ -32,6 +33,15 @@ def generate_report(db, period, site_id=None):
         key = row['ppe_type']
         counts[key] = counts.get(key, 0) + 1
     breakdown = [{'equipment': k, 'count': v} for k, v in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
+    daily_counts = Counter(row['event_day'] for row in rows)
+    daily_trend = [{'date': (start + timedelta(days=i)).isoformat(), 'count': daily_counts[(start + timedelta(days=i)).isoformat()]} for i in range(days)]
+    locations = Counter((row['site_id'], row['camera_id'], row['zone_id'], row['site_name'], row['camera_name'], row['zone_name']) for row in rows)
+    by_location = [{'site_id': key[0], 'camera_id': key[1], 'zone_id': key[2], 'site': key[3], 'camera': key[4], 'zone': key[5], 'count': count} for key, count in sorted(locations.items(), key=lambda item: (-item[1], item[0][3:]))]
+    previous_end = start - timedelta(days=1)
+    previous_start = previous_end - timedelta(days=days-1)
+    previous_params = [previous_start.isoformat(), previous_end.isoformat()] + ([site_id] if site_id is not None else [])
+    previous_total = db.execute(f'SELECT COUNT(*) FROM violations v WHERE {condition}', previous_params).fetchone()[0]
+    evidence_linked = sum(bool((row['snapshot_path'] or '').strip()) for row in rows)
     site_clause = ' WHERE s.id=? AND z.archived_at IS NULL AND s.archived_at IS NULL AND (z.camera_id IS NULL OR c.archived_at IS NULL)' if site_id is not None else ' WHERE z.archived_at IS NULL AND s.archived_at IS NULL AND (z.camera_id IS NULL OR c.archived_at IS NULL)'
     zone_rows = db.execute('''SELECT z.id,z.name,z.enabled,z.geometry,z.camera_id,s.name site_name,
                             (SELECT COUNT(*) FROM cameras cams WHERE cams.site_id=s.id AND cams.archived_at IS NULL) camera_count
@@ -62,6 +72,9 @@ def generate_report(db, period, site_id=None):
             'generated_at': datetime.now(timezone.utc).isoformat(), 'method': 'rule_based',
             'total_events': len(rows), 'open_events': sum(row['status'] == 'Open' for row in rows),
             'resolved_events': sum(row['status'] == 'Resolved' for row in rows), 'excluded_test_events': tests,
-            'by_equipment': breakdown, 'recent_events': [dict(row) for row in rows[:10]],
+            'by_equipment': breakdown, 'by_location': by_location, 'daily_trend': daily_trend,
+            'previous_period': {'start_date': previous_start.isoformat(), 'end_date': previous_end.isoformat(), 'total_events': previous_total},
+            'evidence_references': {'linked': evidence_linked, 'missing': len(rows)-evidence_linked},
+            'recent_events': [dict(row) for row in rows[:10]],
             'zone_checks': checks, 'recommendations': recommendations,
-            'limitations': ['Zone checks describe current configuration, not historical monitoring uptime.', 'Counts include model and adapter events only; simulated and API test events are excluded.', 'Compliance percentage and model accuracy cannot be determined from violation records alone.', 'Camera connectivity and model class compatibility were not checked.']}
+            'limitations': ['Zone checks describe current configuration, not historical monitoring uptime.', 'Counts include model and adapter events only; simulated and API test events are excluded.', 'Compliance percentage and model accuracy cannot be determined from violation records alone.', 'Camera connectivity and model class compatibility were not checked.', 'Evidence counts reflect stored references, not verification that image files exist.', 'Events are not unique workers; duplicates and detection gaps can affect counts.', 'Previous-period counts are not adjusted for monitoring time.']}

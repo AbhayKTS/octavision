@@ -2430,3 +2430,7 @@ main { min-width: 0; }
 .multi-camera-details { padding:12px 14px; } .multi-counts { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
 .multi-counts span { font-size:12px; border-radius:6px; padding:4px 8px; background:#e7f9ef; color:#166534; }
 .multi-counts span.missing { background:#fff0f0; color:#b91c1c; }
+
+.report-trend { display: flex; overflow-x: auto; gap: 7px; padding: 4px 0 12px; }
+.report-trend-item { min-width: 52px; padding: 8px; border: 1px solid #e1eaf5; border-radius: 8px; display: flex; flex-direction: column; text-align: center; gap: 4px; background: #f8fbff; }
+.report-trend-item span { color: #64748b; font-size: 10px; } .report-trend-item strong { color: #1c3e69; font-size: 14px; }

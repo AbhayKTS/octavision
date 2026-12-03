@@ -33,6 +33,19 @@ class ReportAnalysisTests(unittest.TestCase):
         self.assertEqual(weekly['excluded_test_events'], 1)
         self.assertEqual(weekly['method'], 'rule_based')
         self.assertTrue(any('Boundary is not configured.' in z['issues'] for z in weekly['zone_checks']))
+    def test_breakdowns_previous_period_and_evidence_references(self):
+        with app.dbconn() as db:
+            camera = db.execute('SELECT id FROM cameras WHERE site_id=? LIMIT 1', (self.site,)).fetchone()[0]
+            db.execute("UPDATE violations SET camera_id=?, snapshot_path='/api/snapshots/example.jpg' WHERE event_key='model-recent'", (camera,))
+            db.commit()
+        report = self.client.get(f'/api/reports/analysis?period=weekly&site_id={self.site}').get_json()
+        self.assertEqual(sum(item['count'] for item in report['daily_trend']), 1)
+        self.assertEqual(len(report['daily_trend']), 7)
+        self.assertEqual(report['by_location'][0]['camera_id'], camera)
+        self.assertEqual(report['evidence_references'], {'linked':1, 'missing':0})
+        self.assertEqual(report['previous_period']['total_events'], 1)
+        self.assertEqual(report['excluded_test_events'], 1)
+
     def test_invalid_scope(self):
         self.assertEqual(self.client.get('/api/reports/analysis?period=yearly').status_code, 400)
         self.assertEqual(self.client.get('/api/reports/analysis?site_id=999999').status_code, 404)

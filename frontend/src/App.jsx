@@ -349,7 +349,7 @@ export default function App() {
       const analysis = await api(`/reports/analysis?${params}`);
       if (reportWithAI) {
         try {
-          const ai = await api('/reports/ai-insights', {method:'POST', body: JSON.stringify({period: reportPeriod, site_id: reportSite ? Number(reportSite) : null})});
+          const ai = await api('/reports/gemini-insights', {method:'POST', body: JSON.stringify({period: reportPeriod, site_id: reportSite ? Number(reportSite) : null})});
           analysis.ai_insights = ai.insights;
         } catch (e) { analysis.ai_error = e.message; }
       }
@@ -1171,7 +1171,7 @@ export default function App() {
                   <Field label="Report period"><select value={reportPeriod} onChange={e => {setReportPeriod(e.target.value); setReport(null);}}><option value="weekly">Last 7 days</option><option value="monthly">Last 30 days</option></select></Field>
                   <Field label="Site"><select value={reportSite} onChange={e => {setReportSite(e.target.value); setReport(null);}}><option value="">All sites</option>{sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></Field>
                 </div>
-                <label className="report-ai-choice"><input type="checkbox" checked={reportWithAI} onChange={e => setReportWithAI(e.target.checked)} /> Include OpenAI insights</label><p className="report-method">Sends aggregate event counts and anonymous zone-issue counts to OpenAI; no site names, footage or individual events. Requires a backend API key and may incur API charges.</p>
+                <label className="report-ai-choice"><input type="checkbox" checked={reportWithAI} onChange={e => setReportWithAI(e.target.checked)} /> Include Gemini insights</label><p className="report-method">Sends aggregate event counts, dates, evidence-reference totals and anonymous zone-issue counts to Google; no site names, footage or individual events. Requires Gemini backend configuration, internet access and may incur API charges.</p>
                 <div className="form-actions"><button className="btn primary" onClick={generateReport} disabled={reportBusy}>{reportBusy ? 'Generating…' : 'Generate report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print / Save PDF</button>}</div>
                 {reportError && <p role="alert">{reportError}</p>}
               </section>
@@ -1180,7 +1180,13 @@ export default function App() {
                 <div className="report-banner"><FileText /><div><b>{report.period === 'weekly' ? 'Weekly' : 'Monthly'} safety report</b><small>{report.start_date} to {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</small></div><strong>{report.total_events}<small>recorded events</small></strong></div>
                 <p className="report-method">Rule-based analysis of model and adapter events. {report.excluded_test_events} simulated/test event(s) excluded. Generated {fmt(report.generated_at)}.</p>
                 <div className="analysis-grid"><section className="panel report-panel"><h2>Event status</h2><p>{report.open_events} currently open · {report.resolved_events} resolved</p><small>Status is current at generation time.</small></section><section className="panel report-panel"><h2>Equipment breakdown</h2>{report.by_equipment.length ? report.by_equipment.map(item => <p key={item.equipment}>{item.equipment.replaceAll('_', ' ')}: <b>{item.count}</b></p>) : <p>No recorded model or adapter events.</p>}</section></div>
-                {report.ai_insights && <section className="panel report-panel"><h2>OpenAI insights</h2><p className="ai-report-text">{report.ai_insights}</p><small>AI-generated suggestions require human review and are based only on the submitted aggregate counts.</small></section>}
+                <div className="analysis-grid">
+                  <section className="panel report-panel"><h2>Previous period</h2><p><b>{report.previous_period?.total_events ?? '—'}</b> recorded events from {report.previous_period?.start_date} to {report.previous_period?.end_date} UTC; current period: <b>{report.total_events}</b>.</p><small>Counts are not adjusted for monitoring hours and cannot prove a change in risk.</small></section>
+                  <section className="panel report-panel"><h2>Evidence references</h2><p><b>{report.evidence_references?.linked ?? '—'}</b> events have an image reference · <b>{report.evidence_references?.missing ?? '—'}</b> have none.</p><small>File availability was not checked.</small></section>
+                </div>
+                <section className="panel report-panel"><h2>Daily recorded events</h2><div className="report-trend">{(report.daily_trend || []).map(day => <div key={day.date} className="report-trend-item"><span>{day.date.slice(5)}</span><strong>{day.count}</strong></div>)}</div><small>UTC dates; excludes simulated and test events. Events may not represent distinct people.</small></section>
+                <section className="panel report-panel"><h2>Site, camera & zone breakdown</h2>{report.by_location?.length ? report.by_location.map((row, i) => <div className="report-zone" key={`${row.site_id}-${row.camera_id}-${row.zone_id}-${i}`}><b>{row.site} · {row.camera} · {row.zone}</b><span>{row.count} recorded event(s)</span></div>) : <p>No recorded events in this period.</p>}</section>
+                {report.ai_insights && <section className="panel report-panel"><h2>Gemini insights</h2><p className="ai-report-text">{report.ai_insights}</p><small>AI-generated suggestions require human review and are based only on the submitted aggregate counts.</small></section>}
                 {report.ai_error && <div className="roi-warning" role="status">AI insights unavailable: {report.ai_error} The rule-based report is shown below.</div>}
                 <section className="panel report-panel"><h2>Insights & recommended checks</h2><ul>{report.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>
                 <section className="panel report-panel"><h2>Zone checks</h2><p>Current configuration, not historical monitoring status.</p>{report.zone_checks.length ? report.zone_checks.map(zone => <div className="report-zone" key={zone.zone_id}><b>{zone.site} · {zone.zone}</b><span>{zone.issues.length ? zone.issues.join(' ') : 'Boundary, camera assignment and enabled status are configured.'}</span></div>) : <p>No zones configured in this scope.</p>}</section>
