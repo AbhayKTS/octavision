@@ -36,6 +36,14 @@ class PiWorkerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app._pi_worker_request('/status')
 
+    def test_reports_are_local_only_by_default(self):
+        env = dict(os.environ)
+        env.pop('OCTAVISION_LOCAL_ONLY', None)
+        with patch.dict(os.environ, env, clear=True), patch.object(app, 'generate_ai_insights') as ai:
+            response = app.app.test_client().post('/api/reports/ai-insights', json={})
+        self.assertEqual(response.status_code, 403)
+        ai.assert_not_called()
+
     def test_local_only_disables_ai_report(self):
         with patch.dict(os.environ, {'OCTAVISION_LOCAL_ONLY': '1'}), patch.object(app, 'generate_ai_insights') as ai:
             response = app.app.test_client().post('/api/reports/ai-insights', json={})

@@ -34,6 +34,7 @@ import {
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import ModelInferencePanel from './components/ModelInferencePanel';
 import ROIEditor, { PPEChoices } from './components/ROIEditor';
+import MultiCameraMonitor from './components/MultiCameraMonitor';
 
 const API_BASE = (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const API = `${API_BASE}/api`;
@@ -131,7 +132,7 @@ export default function App() {
   const [reportSite, setReportSite] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
-  const [reportWithAI, setReportWithAI] = useState(true);
+  const [reportWithAI, setReportWithAI] = useState(false);
 
   const [error, setError] = useState('');
   const [apiState, setApiState] = useState('connecting');
@@ -665,6 +666,7 @@ export default function App() {
                   </button>
                 }
               />
+              <MultiCameraMonitor apiBase={API} cameras={cams} sites={sites} onConfigureZones={() => setPage('Hazard Zones')} />
               <ModelInferencePanel
                 apiBase={API}
                 sites={sites}
@@ -929,11 +931,14 @@ export default function App() {
                       >
                         <option value="simulated">Simulated Demo</option>
                         <option value="rpi">Raspberry Pi 5 (Live Video Relay)</option>
-                        <option value="webcam">Webcam (Browser Direct)</option>
+                        <option value="webcam">Laptop / USB webcam</option>
+                        <option value="network">Local network camera (HTTP/MJPEG)</option>
                         <option value="rtsp">RTSP CCTV</option>
                       </select>
                     </Field>
-                    {camForm.source_type === 'rpi' && <p className="roi-warning">Pi live monitoring uses the shared relay configured on the backend; per-camera relay URLs are not supported.</p>}
+                    {camForm.source_type === 'rpi' && <p className="roi-warning">Background monitoring uses this camera’s relay URL. The legacy browser view uses the shared relay.</p>}
+                    {camForm.source_type === 'webcam' && <Field label="Backend webcam index (empty for 0)"><input inputMode="numeric" value={camForm.source_url} onChange={e=>setCamForm({...camForm,source_url:e.target.value})} placeholder="0" /></Field>}
+                    {camForm.source_type === 'network' && <Field label="Local HTTP/MJPEG stream URL"><input required value={camForm.source_url} onChange={e=>setCamForm({...camForm,source_url:e.target.value})} placeholder="http://192.168.1.10:8080/video" /></Field>}
                     {camForm.source_type === 'rpi' && (
                       <Field label="Pi Stream URL (leave empty for default relay)">
                         <input

@@ -417,8 +417,8 @@ export default function ModelInferencePanel({
       setLiveError('Select a camera registered to this site first.');
       return;
     }
-    if (activeCam.source_type === 'rtsp') {
-      setLiveError('RTSP live monitoring is not supported yet. Select a webcam or Raspberry Pi camera.');
+    if (['rtsp', 'network'].includes(activeCam.source_type)) {
+      setLiveError('Use the Multiple cameras panel above for local network camera monitoring. RTSP is not supported.');
       return;
     }
     if (isRpi) {
@@ -726,6 +726,7 @@ export default function ModelInferencePanel({
 
         {!activeSiteCams.length && selectedSiteId && <div className="roi-warning">No camera is registered for this site. Cameras and boundaries belong to a specific site. <button type="button" className="btn secondary" onClick={addWebcamForSite} disabled={addingWebcam}>{addingWebcam ? 'Adding…' : 'Add laptop webcam to this site'}</button></div>}
         {activeCam?.source_type === 'simulated' && <p className="roi-warning">This is a demo camera entry; starting it uses your browser webcam. Select a registered webcam for real monitoring.</p>}
+        {activeCam?.source_type === 'network' && <p className="roi-warning">Use the Multiple cameras panel above for this network camera.</p>}
         {activeCam?.source_type === 'rtsp' && <p className="roi-warning">RTSP live monitoring is not supported yet.</p>}
 
         {/* Raspberry Pi Hardware Status Bar */}
@@ -744,7 +745,7 @@ export default function ModelInferencePanel({
 
         <div className="model-actions">
           {!liveEnabled ? (
-            <button className="btn primary" onClick={startCamera} disabled={!activeCam || activeCam.source_type === 'rtsp'}>
+            <button className="btn primary" onClick={startCamera} disabled={!activeCam || ['rtsp','network'].includes(activeCam.source_type)}>
               <CamIcon size={14} /> {isRpi ? 'Start Pi 5 stream' : 'Start camera'}
             </button>
           ) : (

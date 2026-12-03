@@ -24,6 +24,7 @@ from report_service import generate_report
 from ai_report_service import generate_ai_insights, AIReportError
 from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
 from pi_camera_worker import PiCameraWorker
+from camera_monitor import MonitorManager, camera_source
 
 logger = logging.getLogger("octavision.api")
 
@@ -123,6 +124,8 @@ INFERENCE_LABEL_MAP = {
     "human": "person",
     "worker": "person",
 }
+
+MODEL_INFERENCE_LOCK = threading.Lock()
 
 MODEL_RUNTIME = {
     "instances": {},
@@ -243,7 +246,8 @@ def _run_inference(image, site_type="construction", conf=0.25, iou=0.45, config=
         return None, model_error
 
     # Respect the requested threshold; lower values can increase false positives.
-    result = model.predict(source=image, conf=float(conf), iou=iou, verbose=False, max_det=60)[0]
+    with MODEL_INFERENCE_LOCK:
+        result = model.predict(source=image, conf=float(conf), iou=iou, verbose=False, max_det=60)[0]
     required = sorted(set(config['required_ppe']) | {p for z in config['zones'] for p in z['required_ppe']}) if config else None
     counts, detections = process_boxes(result.boxes, result.names, site_type, required)
     # Diagnostic counts describe detector output before camera/zone filtering.
@@ -356,6 +360,13 @@ def model_infer():
     camera_id = payload.get('camera_id')
     if camera_id not in (None, ''):
         try:
+            active_worker = monitors.get(int(camera_id))
+        except (ValueError, TypeError):
+            return err('camera_id must be an integer.')
+        if active_worker and active_worker.thread.is_alive():
+            return err('This camera is already managed by background monitoring. Stop it before browser-driven detection.', 409)
+    if camera_id not in (None, ''):
+        try:
             camera_id = int(camera_id)
         except (ValueError, TypeError):
             return err('camera_id must be an integer.')
@@ -393,6 +404,10 @@ def model_infer():
     if infer_error:
         return err(infer_error, 503)
 
+    # Avoid recording a browser frame if background monitoring started meanwhile.
+    if camera_id not in (None, ''):
+        worker = monitors.get(int(camera_id))
+        if worker and worker.thread.is_alive(): return err('Background monitoring started for this camera.', 409)
     # Automatic violation recording & forensic evidence capture if camera_id provided
     recorded_violations = []
     cid = payload.get("camera_id")
@@ -478,6 +493,9 @@ def archive_site(sid):
         if not cur.rowcount:
             return err('Site not found.', 404)
         d.commit()
+    with monitors.lock:
+        workers = [w for w in monitors.workers.values() if w.camera['site_id'] == sid]
+    for worker in workers: worker.stop()
     return jsonify({'id': sid, 'archived': True})
 
 
@@ -539,7 +557,8 @@ def add_camera():
     except (ValueError,TypeError): return err("Choose a site.")
     name=str(x.get("name","")).strip(); typ=str(x.get("source_type","simulated")).lower(); url=str(x.get("source_url","")).strip()
     if not name: return err("Camera name is required.")
-    if typ not in {"simulated","webcam","rtsp","rpi"}: return err("Invalid source type. Expected simulated, webcam, rtsp, or rpi.")
+    if typ not in {"simulated","webcam","rtsp","rpi","network"}: return err("Invalid source type. Expected simulated, webcam, network, rtsp, or rpi.")
+    if typ=="network" and not url: return err("Local HTTP/MJPEG URL is required.")
     if typ=="rtsp" and not url: return err("RTSP URL is required.")
     if typ=="rpi" and not url: url=PI_STREAM_URL
     with dbconn() as d:
@@ -563,11 +582,14 @@ def edit_camera(cid):
         typ = payload.get('source_type', old['source_type']).strip().lower()
         url = payload.get('source_url', old['source_url'] or '').strip()
         if not name: return err('Camera name is required.')
-        if typ not in {'simulated', 'webcam', 'rtsp', 'rpi'}: return err('Invalid source type.')
+        if typ not in {'simulated', 'webcam', 'rtsp', 'rpi', 'network'}: return err('Invalid source type.')
+        if typ == 'network' and not url: return err('Local HTTP/MJPEG URL is required.')
         if typ == 'rtsp' and not url: return err('RTSP URL is required.')
         if typ == 'rpi' and not url: url = PI_STREAM_URL
-        if typ in {'webcam', 'simulated'}: url = ''
+        if typ == 'simulated': url = ''
         changed = typ != old['source_type'] or url != (old['source_url'] or '')
+        worker = monitors.get(cid)
+        if changed and worker and worker.thread.is_alive(): return err('Stop background monitoring before changing the camera source.', 409)
         status = 'Active' if typ in {'webcam', 'rpi'} else ('Demo' if typ == 'simulated' else 'Configured')
         d.execute('UPDATE cameras SET name=?, source_type=?, source_url=?, status=? WHERE id=?', (name, typ, url, status, cid))
         invalidated = 0
@@ -579,6 +601,8 @@ def edit_camera(cid):
 
 @app.delete('/api/cameras/<int:cid>')
 def archive_camera(cid):
+    worker = monitors.get(cid)
+    if worker and worker.thread.is_alive(): return err('Stop background monitoring before removing this camera.', 409)
     with dbconn() as d:
         cur = d.execute('UPDATE cameras SET archived_at=? WHERE id=? AND archived_at IS NULL AND site_id IN (SELECT id FROM sites WHERE archived_at IS NULL)', (now(), cid))
         if not cur.rowcount: return err('Camera not found.', 404)
@@ -592,11 +616,76 @@ def archived_cameras():
 
 @app.post('/api/cameras/<int:cid>/restore')
 def restore_camera(cid):
+    worker = monitors.get(cid)
+    if worker and worker.thread.is_alive(): return err('Stop background monitoring before removing this camera.', 409)
     with dbconn() as d:
         cur = d.execute('UPDATE cameras SET archived_at=NULL WHERE id=? AND archived_at IS NOT NULL AND site_id IN (SELECT id FROM sites WHERE archived_at IS NULL)', (cid,))
         if not cur.rowcount: return err('Archived camera not found.', 404)
         d.commit()
     return jsonify({'id': cid, 'restored': True})
+
+def _process_monitor_frame(camera, image, confidence, stopped):
+    with dbconn() as d:
+        config = resolve_camera(d, camera['id'])
+        current = d.execute('SELECT source_type, source_url FROM cameras WHERE id=? AND archived_at IS NULL', (camera['id'],)).fetchone()
+    if not config or not current or current['source_type'] != camera['source_type'] or (current['source_url'] or '') != (camera['source_url'] or ''):
+        stopped.set()
+        return None
+    if os.environ.get('OCTAVISION_PI_WORKER_URL'):
+        ok, jpeg = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok: raise RuntimeError('Could not encode frame for Pi inference.')
+        inference = _pi_worker_request('/infer', payload={'image':base64.b64encode(jpeg.tobytes()).decode('ascii'), 'site_type':config['site_type'], 'confidence':confidence, 'iou':.45, 'config':config})
+    else:
+        inference, failure = _run_inference(image, site_type=config['site_type'], conf=confidence, iou=.45, config=config)
+        if failure: raise RuntimeError(failure)
+    if stopped.is_set(): return None
+    # A policy or site change during inference invalidates the result.
+    with dbconn() as d:
+        if resolve_camera(d, camera['id']) != config: return None
+    if inference.get('has_violation'):
+        saved = violation_service.process_frame_detections(site_id=config['site_id'], camera_id=camera['id'], detections=inference['detections'], image_input=image)
+        for item in saved.get('created', []):
+            snapshot = item.get('snapshot_path') or ''
+            if not snapshot or not (violation_service.snaps_dir / Path(snapshot).name).is_file():
+                inference['evidence_warning'] = 'An alert was saved without an evidence image. Check laptop storage.'
+                break
+    return inference
+
+monitors = MonitorManager(_process_monitor_frame)
+
+@app.post('/api/cameras/<int:cid>/monitor/start')
+def monitor_start(cid):
+    payload = request.get_json(silent=True) or {}
+    try:
+        confidence = float(payload.get('confidence', .25))
+        if not math.isfinite(confidence) or not 0 <= confidence <= 1: raise ValueError()
+    except (TypeError, ValueError): return err('Confidence must be between 0 and 1.')
+    with dbconn() as d:
+        row = d.execute('SELECT c.* FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND c.archived_at IS NULL AND s.archived_at IS NULL', (cid,)).fetchone()
+    if not row: return err('Camera not found.', 404)
+    try:
+        worker = monitors.start(dict(row), confidence)
+        return jsonify(worker.status()), 202
+    except ValueError as exc: return err(str(exc), 409)
+
+@app.post('/api/cameras/<int:cid>/monitor/stop')
+def monitor_stop(cid):
+    worker = monitors.get(cid)
+    if not worker: return err('Camera monitoring has not been started.', 404)
+    worker.stop()
+    return jsonify(worker.status())
+
+@app.get('/api/cameras/monitor/status')
+def monitor_status():
+    with monitors.lock: workers = list(monitors.workers.values())
+    return jsonify([worker.status() for worker in workers])
+
+@app.get('/api/cameras/<int:cid>/monitor/frame')
+def monitor_frame(cid):
+    worker = monitors.get(cid)
+    frame = worker.jpeg() if worker and worker.status()['running'] else None
+    if not frame: return err('No current monitoring frame.', 404)
+    return Response(frame, mimetype='image/jpeg', headers={'Cache-Control':'no-store'})
 
 @app.get("/api/cameras/pi-config")
 def camera_pi_config():
@@ -1044,7 +1133,7 @@ def report_analysis():
 
 @app.post('/api/reports/ai-insights')
 def report_ai_insights():
-    if os.environ.get('OCTAVISION_LOCAL_ONLY') == '1':
+    if os.environ.get('OCTAVISION_LOCAL_ONLY', '1') != '0':
         return err('OpenAI insights are disabled in local-only mode.', 403)
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):

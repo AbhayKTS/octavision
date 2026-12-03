@@ -20,6 +20,8 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   const camera = cameras.find(c => String(c.id) === cameraId && String(c.site_id) === String(zone.site_id));
   const [preview, setPreview] = useState('idle');
   const [previewMessage, setPreviewMessage] = useState('');
+  const [networkTick, setNetworkTick] = useState(0);
+  useEffect(() => { const id = setInterval(() => setNetworkTick(Date.now()), 2000); return () => clearInterval(id); }, []);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const previewRequestRef = useRef(0);
@@ -32,7 +34,7 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
   useEffect(() => () => stopPreview(), []);
   useEffect(() => {
     stopPreview();
-    setPreview(camera?.source_type === 'rpi' ? 'loading' : 'idle');
+    setPreview(['rpi','network'].includes(camera?.source_type) ? 'loading' : 'idle');
     setPreviewMessage('');
   }, [cameraId, camera?.source_type]);
   async function startWebcam() {
@@ -95,10 +97,11 @@ export default function ROIEditor({ zone, cameras = [], apiBase, onSave, onCance
     <div className="roi-toolbar"><label htmlFor="zone-camera">Camera for this boundary</label><select id="zone-camera" value={cameraId} onChange={e => { setCameraId(e.target.value); reset(); }}><option value="">Select a camera</option>{cameras.filter(c => String(c.site_id) === String(zone.site_id)).map(c => <option key={c.id} value={c.id}>{c.name} ({c.source_type})</option>)}</select>{camera?.source_type === 'webcam' && <button type="button" className="btn secondary" onClick={startWebcam}>Start webcam preview</button>}</div>
     {!cameras.some(c => String(c.site_id) === String(zone.site_id)) && <div className="roi-warning">No camera is registered for this site. Add a webcam here or register another source in Sites &amp; Cameras. <button type="button" className="btn secondary" disabled={addingCamera} onClick={addWebcam}>{addingCamera ? 'Adding…' : 'Add laptop webcam'}</button></div>}
     {camera?.source_type === 'simulated' && <p className="roi-warning">This is a simulated camera and has no live feed. Register or select a webcam in Sites &amp; Cameras.</p>}
+    {['network','rpi'].includes(camera?.source_type) && <p className="roi-warning">Start this camera in Multiple cameras before configuring its boundary. Preview uses its latest analysed frame.</p>}
     {camera?.source_type === 'rtsp' && <p className="roi-warning">RTSP preview is not supported here yet. Select a supported camera.</p>}
     <div className="roi-toolbar"><label htmlFor="boundary-type">Boundary shape</label><select id="boundary-type" value={mode} onChange={e => { setMode(e.target.value); reset(); }}><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select><span>{mode === 'rectangle' ? 'Drag across the frame to draw' : 'Click at least 3 corners'}</span></div>
     <div className="roi-canvas" style={{ aspectRatio: ratio }}>
-      {camera?.source_type === 'rpi' && <img alt="Live camera preview" src={`${apiBase}/cameras/${camera.id}/stream`} onError={() => setPreview('unavailable')} onLoad={e => { setPreview('ready'); if (e.target.naturalWidth && e.target.naturalHeight) setRatio(`${e.target.naturalWidth} / ${e.target.naturalHeight}`); }} />}
+      {['network','rpi'].includes(camera?.source_type) && <img alt="Live camera preview" src={`${apiBase}/cameras/${camera.id}/monitor/frame?v=${networkTick}`} onError={() => setPreview('unavailable')} onLoad={e => {setPreview('ready'); if (e.target.naturalWidth && e.target.naturalHeight) setRatio(`${e.target.naturalWidth} / ${e.target.naturalHeight}`);}} />}
       {camera?.source_type === 'webcam' && <video ref={videoRef} autoPlay muted playsInline onLoadedMetadata={e => { if (e.target.videoWidth && e.target.videoHeight) { setRatio(`${e.target.videoWidth} / ${e.target.videoHeight}`); setPreview('ready'); } }} />}
       {preview !== 'ready' && <div className="roi-placeholder">{preview === 'loading' ? 'Connecting to camera…' : camera?.source_type === 'webcam' ? 'Start webcam preview above' : 'Camera preview unavailable'}</div>}
       <svg aria-label="Boundary drawing area" viewBox="0 0 100 100" preserveAspectRatio="none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setStart(null)}><g fill="rgba(50,200,120,.25)" stroke="#38e58c" strokeWidth=".5">{shape}</g>{mode === 'polygon' && points.map((p, i) => <circle key={i} cx={p[0] * 100} cy={p[1] * 100} r=".8" fill="#fff" />)}</svg>

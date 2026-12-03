@@ -41,7 +41,7 @@ class ReportAnalysisTests(unittest.TestCase):
     def test_ai_report_endpoint_falls_back_when_key_missing(self):
         from unittest.mock import patch
         import os
-        with patch.dict(os.environ, {'OPENAI_API_KEY': ''}):
+        with patch.dict(os.environ, {'OPENAI_API_KEY': '', 'OCTAVISION_LOCAL_ONLY': '0'}):
             response = self.client.post('/api/reports/ai-insights', json={'period':'weekly', 'site_id':self.site})
         self.assertEqual(response.status_code, 503)
         self.assertIn('not configured', response.get_json()['error'])
