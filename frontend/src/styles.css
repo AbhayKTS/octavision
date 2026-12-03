@@ -2411,3 +2411,7 @@ main { min-width: 0; }
 .removed-sites { margin-top: 20px; padding: 18px; }
 .removed-site-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #edf1f5; }
 .removed-site-row small { display: block; margin-top: 4px; color: #718197; }
+
+.camera-row { flex-wrap: wrap; }
+.zone-card > .zone-card-actions { flex: 0 1 auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) { .zone-card { flex-wrap: wrap; } .zone-card > .zone-card-actions { flex-basis: 100%; justify-content: flex-start; } }

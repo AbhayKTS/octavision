@@ -5,12 +5,12 @@ from site_profiles import SITE_PPE, _is_gear_on_person
 
 
 def resolve_camera(db, camera_id):
-    row = db.execute('SELECT c.id, c.site_id, s.site_type, s.required_ppe FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND s.archived_at IS NULL', (camera_id,)).fetchone()
+    row = db.execute('SELECT c.id, c.site_id, s.site_type, s.required_ppe FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND s.archived_at IS NULL AND c.archived_at IS NULL', (camera_id,)).fetchone()
     if row is None:
         return None
     site_ppe = json.loads(row['required_ppe']) if row['required_ppe'] is not None else list(SITE_PPE[row['site_type']])
     zones = []
-    for z in db.execute('SELECT * FROM zones WHERE site_id=? AND (camera_id IS NULL OR camera_id=?) AND enabled=1 AND geometry IS NOT NULL ORDER BY id', (row['site_id'], camera_id)):
+    for z in db.execute('SELECT * FROM zones WHERE site_id=? AND (camera_id IS NULL OR camera_id=?) AND archived_at IS NULL AND enabled=1 AND geometry IS NOT NULL ORDER BY id', (row['site_id'], camera_id)):
         zones.append({'id': z['id'], 'geometry': validate_geometry(json.loads(z['geometry'])), 'required_ppe': z['required_ppe'].split(',') if z['required_ppe'] else []})
     return {'site_id': row['site_id'], 'site_type': row['site_type'], 'required_ppe': site_ppe, 'zones': zones}
 

@@ -151,6 +151,11 @@ export default function App() {
 
   // Config forms
   const [siteForm, setSiteForm] = useState({ name: '', site_type: 'construction', location: '' });
+  const [editingCamId, setEditingCamId] = useState(null);
+  const [archivedCams, setArchivedCams] = useState([]);
+  const [archivedZones, setArchivedZones] = useState([]);
+  const [showArchivedCams, setShowArchivedCams] = useState(false);
+  const [showArchivedZones, setShowArchivedZones] = useState(false);
   const [camForm, setCamForm] = useState({ site_id: '', name: '', source_type: 'simulated', source_url: '' });
   const [zoneForm, setZoneForm] = useState({ site_id: '', camera_id: '', name: '', required_ppe: 'helmet' });
   const [form, setForm] = useState('');
@@ -167,12 +172,14 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [d, s, c, z, v, a, m, archived] = await Promise.all(
-        ['/dashboard', '/sites', '/cameras', '/zones', '/violations', '/alerts', '/models', '/sites/archived'].map(api)
+      const [d, s, c, z, v, a, m, archived, removedCams, removedZones] = await Promise.all(
+        ['/dashboard', '/sites', '/cameras', '/zones', '/violations', '/alerts', '/models', '/sites/archived', '/cameras/archived', '/zones/archived'].map(api)
       );
       setDash(d);
       setSites(s);
       setArchivedSites(archived);
+      setArchivedCams(removedCams);
+      setArchivedZones(removedZones);
       setCams(c);
       setZones(z);
       setViol(v);
@@ -252,11 +259,35 @@ export default function App() {
   };
   const addCam = (e) => {
     e.preventDefault();
+    const old = cams.find((c) => c.id === editingCamId);
+    const changed = old && (old.source_type !== camForm.source_type || (old.source_url || '') !== (camForm.source_url || ''));
+    if (changed && !window.confirm('Changing the source disables and clears this camera’s boundaries and shared site-wide boundaries, including archived ones. Other cameras may be affected. Redraw and enable them before monitoring. Continue?')) return;
     act(async () => {
-      await api('/cameras', { method: 'POST', body: JSON.stringify({ ...camForm, site_id: Number(camForm.site_id) }) });
+      const payload = editingCamId ? {name: camForm.name, source_type: camForm.source_type, source_url: camForm.source_url} : {...camForm, site_id: Number(camForm.site_id)};
+      await api(editingCamId ? `/cameras/${editingCamId}` : '/cameras', { method: editingCamId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
       setCamForm((f) => ({ ...f, name: '', source_url: '' }));
+      setEditingCamId(null);
       setForm('');
-    }, 'Camera registered.');
+    }, editingCamId ? 'Camera updated. Check boundaries if the source changed.' : 'Camera registered.');
+  };
+  const editCam = (camera) => {
+    setCamForm({name: camera.name, site_id: String(camera.site_id), source_type: camera.source_type, source_url: camera.source_url || ''});
+    setEditingCamId(camera.id);
+    setForm('camera');
+  };
+  const removeCam = (camera) => {
+    if (!window.confirm(`Remove ${camera.name}? Monitoring for it stops and its zones are hidden until restored. Historical events and evidence are kept.`)) return;
+    act(() => api(`/cameras/${camera.id}`, {method: 'DELETE'}), 'Camera removed. Restore it from Removed cameras.');
+  };
+  const renameZone = (zone) => {
+    const name = window.prompt('Zone name', zone.name);
+    if (name === null || name.trim() === zone.name) return;
+    if (!name.trim()) { setError('Zone name is required.'); return; }
+    act(() => api(`/zones/${zone.id}`, {method:'PATCH', body:JSON.stringify({name: name.trim()})}), 'Zone renamed.');
+  };
+  const removeZone = (zone) => {
+    if (!window.confirm(`Remove ${zone.name}? It will stop applying. If no other boundary applies, the full frame may be monitored using the site policy. Historical events and evidence remain.`)) return;
+    act(async () => { await api(`/zones/${zone.id}`, {method:'DELETE'}); if (editingZone?.id === zone.id) setEditingZone(null); }, 'Zone removed. Restore it from Removed zones.');
   };
 
   const addZone = (e) => {
@@ -860,14 +891,14 @@ export default function App() {
                 <h2>
                   Registered sites <span>{sites.length}</span>
                 </h2>
-                <button className="btn secondary" onClick={() => setForm(form === 'camera' ? '' : 'camera')}>
+                <button className="btn secondary" onClick={() => { setEditingCamId(null); setCamForm({site_id: String(sites[0]?.id || ''), name:'', source_type:'webcam', source_url:''}); setForm(form === 'camera' && !editingCamId ? '' : 'camera'); }}>
                   <Plus size={15} /> Add camera
                 </button>
               </div>
 
               {form === 'camera' && (
                 <form className="panel form" onSubmit={addCam}>
-                  <h2>Configure camera</h2>
+                  <h2>{editingCamId ? 'Edit camera' : 'Configure camera'}</h2>
                   <div className="form-grid">
                     <Field label="Camera name">
                       <input
@@ -880,6 +911,7 @@ export default function App() {
                     <Field label="Site">
                       <select
                         required
+                        disabled={Boolean(editingCamId)}
                         value={camForm.site_id}
                         onChange={(e) => setCamForm({ ...camForm, site_id: e.target.value })}
                       >
@@ -901,6 +933,7 @@ export default function App() {
                         <option value="rtsp">RTSP CCTV</option>
                       </select>
                     </Field>
+                    {camForm.source_type === 'rpi' && <p className="roi-warning">Pi live monitoring uses the shared relay configured on the backend; per-camera relay URLs are not supported.</p>}
                     {camForm.source_type === 'rpi' && (
                       <Field label="Pi Stream URL (leave empty for default relay)">
                         <input
@@ -922,8 +955,9 @@ export default function App() {
                     )}
                   </div>
                   <div className="form-actions">
+                    <button type="button" className="btn secondary" onClick={() => {setForm(''); setEditingCamId(null);}}>Cancel</button>
                     <button className="btn primary" disabled={busy || !sites.length}>
-                      Save camera
+                      {editingCamId ? 'Save changes' : 'Save camera'}
                     </button>
                   </div>
                 </form>
@@ -967,11 +1001,14 @@ export default function App() {
                             </span>
                           )}
                           <Pill value={c.status} />
+                          <button className="btn secondary tiny" onClick={() => editCam(c)} aria-label={`Edit camera ${c.name}`}>Edit</button>
+                          <button className="btn secondary tiny" onClick={() => removeCam(c)} aria-label={`Remove camera ${c.name}`}>Remove</button>
                         </div>
                       ))}
                   </div>
                 ))}
               </div>
+              {archivedCams.length > 0 && <section className="panel removed-sites"><button className="text-link" onClick={() => setShowArchivedCams(!showArchivedCams)} aria-expanded={showArchivedCams}>{showArchivedCams ? 'Hide' : 'Show'} removed cameras ({archivedCams.length})</button>{showArchivedCams && archivedCams.map(camera => <div className="removed-site-row" key={camera.id}><span><b>{camera.name}</b><small>{camera.site_name}</small></span><button className="btn secondary tiny" onClick={() => act(() => api(`/cameras/${camera.id}/restore`, {method:'POST'}), 'Camera restored.')}>Restore</button></div>)}</section>}
               {archivedSites.length > 0 && <section className="panel removed-sites"><button className="text-link" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived}>{showArchived ? 'Hide' : 'Show'} removed sites ({archivedSites.length})</button>{showArchived && archivedSites.map(site => <div className="removed-site-row" key={site.id}><span><b>{site.name}</b><small>Removed from active monitoring</small></span><button className="btn secondary tiny" onClick={() => act(() => api(`/sites/${site.id}/restore`, {method:'POST'}), 'Site restored.')}>Restore</button></div>)}</section>}
             </>
           )}
@@ -1067,10 +1104,11 @@ export default function App() {
                         Required PPE: <strong>{z.required_ppe.replace(',', ' + ')}</strong>
                       </span>
                     </div>
-                    <button className="btn" onClick={() => setEditingZone(z)}>Configure boundary</button>
+                    <div className="zone-card-actions"><button className="btn secondary tiny" onClick={() => renameZone(z)} aria-label={`Rename zone ${z.name}`}>Rename</button><button className="btn secondary tiny" onClick={() => removeZone(z)} aria-label={`Remove zone ${z.name}`}>Remove</button><button className="btn" onClick={() => setEditingZone(z)}>Configure boundary</button></div>
                   </div>
                 ))}
               </div>
+              {archivedZones.length > 0 && <section className="panel removed-sites"><button className="text-link" onClick={() => setShowArchivedZones(!showArchivedZones)} aria-expanded={showArchivedZones}>{showArchivedZones ? 'Hide' : 'Show'} removed zones ({archivedZones.length})</button>{showArchivedZones && archivedZones.map(zone => <div className="removed-site-row" key={zone.id}><span><b>{zone.name}</b><small>{zone.site_name} · {zone.camera_archived_at ? 'Restore its camera first' : (zone.camera_name || 'All site cameras')}</small></span><button className="btn secondary tiny" disabled={Boolean(zone.camera_archived_at)} onClick={() => act(() => api(`/zones/${zone.id}/restore`, {method:'POST'}), 'Zone restored.')}>Restore</button></div>)}</section>}
             </>
           )}
 

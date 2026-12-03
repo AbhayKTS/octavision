@@ -325,14 +325,13 @@ export default function ModelInferencePanel({
     }
   }, [cams, selectedSiteId, selectedCamId]);
 
-  // Automatically reset stream if camera changes
-  const prevCamIdRef = useRef(selectedCamId);
+  // Stop stale streams when selection or the selected source configuration changes.
+  const cameraKey = activeCam ? `${activeCam.id}|${activeCam.source_type}|${activeCam.source_url || ''}` : '';
+  const prevCamKeyRef = useRef(cameraKey);
   useEffect(() => {
-    if (prevCamIdRef.current && prevCamIdRef.current !== selectedCamId) {
-      stopCamera();
-    }
-    prevCamIdRef.current = selectedCamId;
-  }, [selectedCamId]);
+    if (prevCamKeyRef.current && prevCamKeyRef.current !== cameraKey) stopCamera();
+    prevCamKeyRef.current = cameraKey;
+  }, [cameraKey]);
 
   /* fetch model status */
   useEffect(() => {

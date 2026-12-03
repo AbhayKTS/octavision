@@ -32,10 +32,10 @@ def generate_report(db, period, site_id=None):
         key = row['ppe_type']
         counts[key] = counts.get(key, 0) + 1
     breakdown = [{'equipment': k, 'count': v} for k, v in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
-    site_clause = ' WHERE s.id=?' if site_id is not None else ''
+    site_clause = ' WHERE s.id=? AND z.archived_at IS NULL AND s.archived_at IS NULL AND (z.camera_id IS NULL OR c.archived_at IS NULL)' if site_id is not None else ' WHERE z.archived_at IS NULL AND s.archived_at IS NULL AND (z.camera_id IS NULL OR c.archived_at IS NULL)'
     zone_rows = db.execute('''SELECT z.id,z.name,z.enabled,z.geometry,z.camera_id,s.name site_name,
-                            (SELECT COUNT(*) FROM cameras c WHERE c.site_id=s.id) camera_count
-                            FROM zones z JOIN sites s ON s.id=z.site_id''' + site_clause + ' ORDER BY s.name,z.name', ([site_id] if site_id is not None else [])).fetchall()
+                            (SELECT COUNT(*) FROM cameras cams WHERE cams.site_id=s.id AND cams.archived_at IS NULL) camera_count
+                            FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id''' + site_clause + ' ORDER BY s.name,z.name', ([site_id] if site_id is not None else [])).fetchall()
     checks = []
     for z in zone_rows:
         issues = []

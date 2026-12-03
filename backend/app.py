@@ -65,6 +65,8 @@ def init_db():
             ('zones', 'updated_at', 'TEXT'),
             ('sites', 'required_ppe', 'TEXT'),
             ('sites', 'archived_at', 'TEXT'),
+            ('cameras', 'archived_at', 'TEXT'),
+            ('zones', 'archived_at', 'TEXT'),
         ):
             columns = {row[1] for row in d.execute(f"PRAGMA table_info({table})")}
             if column not in columns:
@@ -279,7 +281,7 @@ def _pending_configuration(d, camera_id):
         return 'This site is archived; restore it to resume monitoring.'
     if camera['required_ppe'] is not None:
         return 'Configured site PPE policy is not yet enforced; monitoring is disabled.'
-    if d.execute('SELECT 1 FROM zones WHERE updated_at IS NOT NULL AND (camera_id=? OR (camera_id IS NULL AND site_id=(SELECT site_id FROM cameras WHERE id=?))) LIMIT 1', (camera_id, camera_id)).fetchone():
+    if d.execute('SELECT 1 FROM zones WHERE archived_at IS NULL AND updated_at IS NOT NULL AND (camera_id=? OR (camera_id IS NULL AND site_id=(SELECT site_id FROM cameras WHERE id=?))) LIMIT 1', (camera_id, camera_id)).fetchone():
         return 'Configured zone settings are not yet enforced; monitoring is disabled.'
     return None
 
@@ -421,7 +423,7 @@ def dashboard():
             "open_violations":d.execute("SELECT COUNT(*) FROM violations WHERE status='Open'").fetchone()[0],
             "active_alerts":d.execute("SELECT COUNT(*) FROM alerts WHERE status='Active'").fetchone()[0],
             "sites":d.execute("SELECT COUNT(*) FROM sites WHERE archived_at IS NULL").fetchone()[0],
-            "cameras":d.execute("SELECT COUNT(*) FROM cameras c JOIN sites s ON s.id=c.site_id WHERE s.archived_at IS NULL").fetchone()[0]}
+            "cameras":d.execute("SELECT COUNT(*) FROM cameras c JOIN sites s ON s.id=c.site_id WHERE s.archived_at IS NULL AND c.archived_at IS NULL").fetchone()[0]}
         recent=d.execute("""SELECT v.*,s.name site_name,c.name camera_name,z.name zone_name FROM violations v JOIN sites s ON s.id=v.site_id LEFT JOIN cameras c ON c.id=v.camera_id LEFT JOIN zones z ON z.id=v.zone_id ORDER BY v.id DESC LIMIT 8""").fetchall()
         daily=d.execute("""SELECT date(occurred_at) day, COUNT(*) count,
             SUM(CASE WHEN source IN ('model', 'adapter') THEN 1 ELSE 0 END) model_count,
@@ -433,7 +435,7 @@ def dashboard():
 
 @app.get("/api/sites")
 def sites():
-    with dbconn() as d: rows=d.execute("SELECT s.*, (SELECT COUNT(*) FROM cameras c WHERE c.site_id=s.id) camera_count FROM sites s WHERE s.archived_at IS NULL ORDER BY s.id").fetchall()
+    with dbconn() as d: rows=d.execute("SELECT s.*, (SELECT COUNT(*) FROM cameras c WHERE c.site_id=s.id AND c.archived_at IS NULL) camera_count FROM sites s WHERE s.archived_at IS NULL ORDER BY s.id").fetchall()
     return jsonify([obj(x) for x in rows])
 
 @app.post("/api/sites")
@@ -527,7 +529,7 @@ def update_site_policy(sid):
 
 @app.get("/api/cameras")
 def cameras():
-    with dbconn() as d: rows=d.execute("SELECT c.*,s.name site_name FROM cameras c JOIN sites s ON s.id=c.site_id WHERE s.archived_at IS NULL ORDER BY c.id").fetchall()
+    with dbconn() as d: rows=d.execute("SELECT c.*,s.name site_name FROM cameras c JOIN sites s ON s.id=c.site_id WHERE s.archived_at IS NULL AND c.archived_at IS NULL ORDER BY c.id").fetchall()
     return jsonify([obj(x) for x in rows])
 
 @app.post("/api/cameras")
@@ -546,6 +548,55 @@ def add_camera():
         cur=d.execute("INSERT INTO cameras(site_id,name,source_type,source_url,status,created_at) VALUES(?,?,?,?,?,?)",(sid,name,typ,url,status,now())); d.commit()
         return jsonify(obj(d.execute("SELECT c.*,s.name site_name FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=?",(cur.lastrowid,)).fetchone())),201
 
+
+@app.patch('/api/cameras/<int:cid>')
+def edit_camera(cid):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not payload or set(payload) - {'name', 'source_type', 'source_url'}:
+        return err('Provide camera name, source type and/or source URL.')
+    if any(not isinstance(v, str) for v in payload.values()):
+        return err('Camera fields must be strings.')
+    with dbconn() as d:
+        old = d.execute('SELECT c.* FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND c.archived_at IS NULL AND s.archived_at IS NULL', (cid,)).fetchone()
+        if not old: return err('Camera not found.', 404)
+        name = payload.get('name', old['name']).strip()
+        typ = payload.get('source_type', old['source_type']).strip().lower()
+        url = payload.get('source_url', old['source_url'] or '').strip()
+        if not name: return err('Camera name is required.')
+        if typ not in {'simulated', 'webcam', 'rtsp', 'rpi'}: return err('Invalid source type.')
+        if typ == 'rtsp' and not url: return err('RTSP URL is required.')
+        if typ == 'rpi' and not url: url = PI_STREAM_URL
+        if typ in {'webcam', 'simulated'}: url = ''
+        changed = typ != old['source_type'] or url != (old['source_url'] or '')
+        status = 'Active' if typ in {'webcam', 'rpi'} else ('Demo' if typ == 'simulated' else 'Configured')
+        d.execute('UPDATE cameras SET name=?, source_type=?, source_url=?, status=? WHERE id=?', (name, typ, url, status, cid))
+        invalidated = 0
+        if changed:
+            cur = d.execute('UPDATE zones SET geometry=NULL, enabled=0, updated_at=? WHERE camera_id=? OR (site_id=? AND camera_id IS NULL)', (now(), cid, old['site_id']))
+            invalidated = cur.rowcount
+        d.commit()
+        return jsonify({'camera': obj(d.execute('SELECT * FROM cameras WHERE id=?', (cid,)).fetchone()), 'zones_requiring_reconfiguration': invalidated})
+
+@app.delete('/api/cameras/<int:cid>')
+def archive_camera(cid):
+    with dbconn() as d:
+        cur = d.execute('UPDATE cameras SET archived_at=? WHERE id=? AND archived_at IS NULL AND site_id IN (SELECT id FROM sites WHERE archived_at IS NULL)', (now(), cid))
+        if not cur.rowcount: return err('Camera not found.', 404)
+        d.commit()
+    return jsonify({'id': cid, 'archived': True})
+
+@app.get('/api/cameras/archived')
+def archived_cameras():
+    with dbconn() as d:
+        return jsonify([obj(row) for row in d.execute('SELECT c.*, s.name site_name FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.archived_at IS NOT NULL AND s.archived_at IS NULL ORDER BY c.name')])
+
+@app.post('/api/cameras/<int:cid>/restore')
+def restore_camera(cid):
+    with dbconn() as d:
+        cur = d.execute('UPDATE cameras SET archived_at=NULL WHERE id=? AND archived_at IS NOT NULL AND site_id IN (SELECT id FROM sites WHERE archived_at IS NULL)', (cid,))
+        if not cur.rowcount: return err('Archived camera not found.', 404)
+        d.commit()
+    return jsonify({'id': cid, 'restored': True})
 
 @app.get("/api/cameras/pi-config")
 def camera_pi_config():
@@ -581,7 +632,7 @@ def camera_pi_stream():
 def camera_stream_by_id(cid):
     """Generic stream endpoint by camera ID."""
     with dbconn() as d:
-        cam = d.execute("SELECT c.* FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND s.archived_at IS NULL", (cid,)).fetchone()
+        cam = d.execute("SELECT c.* FROM cameras c JOIN sites s ON s.id=c.site_id WHERE c.id=? AND s.archived_at IS NULL AND c.archived_at IS NULL", (cid,)).fetchone()
     if not cam:
         return err("Camera not found.", 404)
     if cam["source_type"] == "rpi":
@@ -594,7 +645,7 @@ def camera_stream_by_id(cid):
 
 @app.get("/api/zones")
 def zones():
-    with dbconn() as d: rows=d.execute("SELECT z.*,s.name site_name,c.name camera_name FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE s.archived_at IS NULL ORDER BY z.id").fetchall()
+    with dbconn() as d: rows=d.execute("SELECT z.*,s.name site_name,c.name camera_name FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE s.archived_at IS NULL AND z.archived_at IS NULL AND (z.camera_id IS NULL OR c.archived_at IS NULL) ORDER BY z.id").fetchall()
     return jsonify([obj(x) for x in rows])
 
 @app.post("/api/zones")
@@ -611,9 +662,43 @@ def add_zone():
     except ValueError as exc: return err(str(exc))
     with dbconn() as d:
         if not d.execute("SELECT id FROM sites WHERE id=? AND archived_at IS NULL",(sid,)).fetchone(): return err("Site not found.")
-        if cid and not d.execute("SELECT id FROM cameras WHERE id=? AND site_id=?",(cid,sid)).fetchone(): return err("Camera must belong to selected site.")
+        if cid and not d.execute("SELECT id FROM cameras WHERE id=? AND site_id=? AND archived_at IS NULL",(cid,sid)).fetchone(): return err("Camera must belong to selected site.")
         cur=d.execute("INSERT INTO zones(site_id,camera_id,name,required_ppe,created_at) VALUES(?,?,?,?,?)",(sid,cid,name,ppe,now())); d.commit()
         return jsonify(obj(d.execute("SELECT z.*,s.name site_name,c.name camera_name FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE z.id=?",(cur.lastrowid,)).fetchone())),201
+
+@app.patch('/api/zones/<int:zid>')
+def rename_zone(zid):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) != {'name'} or not isinstance(payload['name'], str) or not payload['name'].strip():
+        return err('A non-empty zone name is required.')
+    with dbconn() as d:
+        cur = d.execute('UPDATE zones SET name=? WHERE id=? AND archived_at IS NULL AND site_id IN (SELECT id FROM sites WHERE archived_at IS NULL)', (payload['name'].strip(), zid))
+        if not cur.rowcount: return err('Zone not found.', 404)
+        d.commit()
+    return jsonify({'id': zid, 'name': payload['name'].strip()})
+
+@app.delete('/api/zones/<int:zid>')
+def archive_zone(zid):
+    with dbconn() as d:
+        cur = d.execute('UPDATE zones SET archived_at=? WHERE id=? AND archived_at IS NULL AND site_id IN (SELECT id FROM sites WHERE archived_at IS NULL)', (now(), zid))
+        if not cur.rowcount: return err('Zone not found.', 404)
+        d.commit()
+    return jsonify({'id': zid, 'archived': True})
+
+@app.get('/api/zones/archived')
+def archived_zones():
+    with dbconn() as d:
+        return jsonify([obj(row) for row in d.execute('SELECT z.*, s.name site_name, c.name camera_name, c.archived_at camera_archived_at FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE z.archived_at IS NOT NULL AND s.archived_at IS NULL ORDER BY z.name')])
+
+@app.post('/api/zones/<int:zid>/restore')
+def restore_zone(zid):
+    with dbconn() as d:
+        zone = d.execute('SELECT z.*, c.archived_at camera_archived_at FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE z.id=? AND z.archived_at IS NOT NULL AND s.archived_at IS NULL', (zid,)).fetchone()
+        if not zone: return err('Archived zone not found.', 404)
+        if zone['camera_archived_at']: return err('Restore the assigned camera first.', 409)
+        d.execute('UPDATE zones SET archived_at=NULL WHERE id=?', (zid,))
+        d.commit()
+    return jsonify({'id': zid, 'restored': True})
 
 @app.patch('/api/zones/<int:zid>/configuration')
 def configure_zone(zid):
@@ -641,11 +726,11 @@ def configure_zone(zid):
         return err(str(exc))
     values['updated_at'] = now()
     with dbconn() as d:
-        existing = d.execute('SELECT site_id, camera_id FROM zones WHERE id=?', (zid,)).fetchone()
+        existing = d.execute('SELECT z.site_id, z.camera_id FROM zones z JOIN sites s ON s.id=z.site_id LEFT JOIN cameras c ON c.id=z.camera_id WHERE z.id=? AND z.archived_at IS NULL AND s.archived_at IS NULL AND (z.camera_id IS NULL OR c.archived_at IS NULL)', (zid,)).fetchone()
         if not existing:
             return err('Zone not found.', 404)
         if 'camera_id' in values:
-            if not d.execute('SELECT 1 FROM cameras WHERE id=? AND site_id=?', (values['camera_id'], existing['site_id'])).fetchone():
+            if not d.execute('SELECT 1 FROM cameras WHERE id=? AND site_id=? AND archived_at IS NULL', (values['camera_id'], existing['site_id'])).fetchone():
                 return err('Camera must belong to selected site.')
             if values['camera_id'] != existing['camera_id'] and not payload.get('geometry'):
                 return err('Draw a boundary for the selected camera.')
@@ -712,8 +797,8 @@ def simulate():
     event_key=str(uuid.uuid4()); ts=now()
     with dbconn() as d:
         if not d.execute("SELECT id FROM sites WHERE id=? AND archived_at IS NULL",(sid,)).fetchone(): return err("Site not found.",404)
-        cam=d.execute("SELECT id FROM cameras WHERE site_id=? ORDER BY id LIMIT 1",(sid,)).fetchone()
-        zone=d.execute("SELECT id FROM zones WHERE site_id=? ORDER BY id LIMIT 1",(sid,)).fetchone()
+        cam=d.execute("SELECT id FROM cameras WHERE site_id=? AND archived_at IS NULL ORDER BY id LIMIT 1",(sid,)).fetchone()
+        zone=d.execute("SELECT id FROM zones WHERE site_id=? AND archived_at IS NULL ORDER BY id LIMIT 1",(sid,)).fetchone()
         if not cam: return err("Add a camera to this site first.",409)
         if not zone: return err("Add a hazard zone to this site first.",409)
         filename=f"demo_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{event_key[:8]}.svg"
@@ -758,9 +843,9 @@ def violation_from_inference():
         site = d.execute("SELECT site_type FROM sites WHERE id=?", (sid,)).fetchone()
         if not site:
             return err("Site not found.", 404)
-        if not d.execute("SELECT id FROM cameras WHERE id=? AND site_id=?", (cid, sid)).fetchone():
+        if not d.execute("SELECT id FROM cameras WHERE id=? AND site_id=? AND archived_at IS NULL", (cid, sid)).fetchone():
             return err("Camera must belong to selected site.")
-        if zid and not d.execute("SELECT id FROM zones WHERE id=? AND site_id=? AND (camera_id IS NULL OR camera_id=?)", (zid, sid, cid)).fetchone():
+        if zid and not d.execute("SELECT id FROM zones WHERE id=? AND site_id=? AND archived_at IS NULL AND (camera_id IS NULL OR camera_id=?)", (zid, sid, cid)).fetchone():
             return err("Zone must belong to selected site and camera.")
         pending = _pending_configuration(d, cid)
         if pending:
@@ -868,11 +953,11 @@ def ingest_detection():
         site = d.execute("SELECT id FROM sites WHERE id=?", (sid,)).fetchone()
         if not site:
             return err("Site not found.", 404)
-        camera = d.execute("SELECT id FROM cameras WHERE id=? AND site_id=?", (cid, sid)).fetchone()
+        camera = d.execute("SELECT id FROM cameras WHERE id=? AND site_id=? AND archived_at IS NULL", (cid, sid)).fetchone()
         if not camera:
             return err("Camera not found for this site.", 404)
         if zid is not None:
-            zone = d.execute("SELECT id FROM zones WHERE id=? AND site_id=? AND (camera_id IS NULL OR camera_id=?)", (zid, sid, cid)).fetchone()
+            zone = d.execute("SELECT id FROM zones WHERE id=? AND site_id=? AND archived_at IS NULL AND (camera_id IS NULL OR camera_id=?)", (zid, sid, cid)).fetchone()
             if not zone:
                 return err("Zone not found for this site/camera.", 404)
 
