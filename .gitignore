@@ -65,3 +65,6 @@ weights/
 *~
 .DS_Store
 Thumbs.db
+
+# Local evaluation data and reports
+evaluation_results/
