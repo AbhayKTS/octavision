@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 # Setup test DB
@@ -49,14 +50,17 @@ class ViolationServiceTests(unittest.TestCase):
         }
 
         # 1st call: should create both helmet and vest violations
-        res1 = self.client.post("/api/violations/from-inference", json=payload)
+        with patch('violation_service.hardware.notify') as notify:
+            res1 = self.client.post("/api/violations/from-inference", json=payload)
+            self.assertEqual(notify.call_count, 2)
+            res2 = self.client.post("/api/violations/from-inference", json=payload)
+            self.assertEqual(notify.call_count, 2)
         self.assertEqual(res1.status_code, 201)
         data1 = res1.get_json()
         self.assertEqual(len(data1["created"]), 2)
         self.assertEqual(data1["suppressed"], 0)
 
         # 2nd immediate call: should be suppressed by cooldown (no duplicates in 20s)
-        res2 = self.client.post("/api/violations/from-inference", json=payload)
         self.assertEqual(res2.status_code, 201)
         data2 = res2.get_json()
         self.assertEqual(len(data2["created"]), 0)

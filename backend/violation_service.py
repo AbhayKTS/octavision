@@ -21,6 +21,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import remote_storage
+from hardware_alerts import hardware
 
 
 class ViolationManagementService:
@@ -282,6 +283,7 @@ class ViolationManagementService:
             )
             aid = cur_alert.lastrowid
             d.commit()
+            hardware.notify(aid)
             if check_cooldown:
                 self.touch_cooldown(camera_id, ppe_normalized)
 

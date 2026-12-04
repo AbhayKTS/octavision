@@ -785,6 +785,7 @@ export default function App() {
                     const isHelmet = (a.ppe_type || '').includes('helmet') || (a.message || '').includes('Helmet');
                     return (
                       <div className="panel alert-card" key={a.id}>
+                        <AlertEvidenceThumbnail alert={a} onOpen={() => openAlertViolation(a)} />
                         <div className={`alert-icon ${isHelmet ? 'red' : 'amber'}`}>
                           <AlertTriangle size={20} />
                         </div>
@@ -810,7 +811,7 @@ export default function App() {
                             title="Inspect evidence screenshot"
                             onClick={() => openAlertViolation(a)}
                           >
-                            <Eye size={14} /> Evidence
+                            <Eye size={14} /> Enlarge evidence
                           </button>
                           {a.status === 'Active' && (
                             <button
@@ -1371,6 +1372,15 @@ function Pill({ value }) {
 
 function isLocalSnapshot(path) {
   return typeof path === 'string' && /^\/api\/snapshots\/[a-zA-Z0-9_.-]+$/.test(path) && !path.includes('..');
+}
+
+function AlertEvidenceThumbnail({ alert, onOpen }) {
+  const [failed, setFailed] = useState(false);
+  const available = isLocalSnapshot(alert.snapshot_path) && !failed;
+  return <button type="button" className="alert-evidence-thumbnail" onClick={onOpen} aria-label={`View evidence for alert ${alert.id}`}>
+    {available ? <img src={`${API_BASE}${alert.snapshot_path}`} alt="" onError={() => setFailed(true)} /> : <span>Evidence unavailable</span>}
+    {available && <span className="alert-evidence-zoom"><Eye size={13} /> View</span>}
+  </button>;
 }
 
 function EvidenceSnapshot({record}) {

@@ -26,6 +26,7 @@ from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
 from pi_camera_worker import PiCameraWorker
 from camera_monitor import MonitorManager, camera_source
 import remote_storage
+from hardware_alerts import hardware
 
 logger = logging.getLogger("octavision.api")
 
@@ -41,6 +42,10 @@ violation_service = ViolationManagementService(DB_PATH, SNAPS, cooldown_secs=20)
 
 def now():
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+@app.get('/api/hardware/status')
+def hardware_status():
+    return jsonify(hardware.status())
 
 def dbconn():
     if remote_storage.enabled(): return remote_storage.Connection()
@@ -945,6 +950,7 @@ def simulate():
         vid=cur.lastrowid; message=f"Confirmed simulated PPE violation: {ppe.replace(',', ' + ')} missing."
         ac=d.execute("INSERT INTO alerts(violation_id,message,created_at) VALUES(?,?,?)",(vid,message,ts))
         d.commit()
+        hardware.notify(ac.lastrowid)
         v=d.execute("SELECT * FROM violations WHERE id=?",(vid,)).fetchone(); a=d.execute("SELECT * FROM alerts WHERE id=?",(ac.lastrowid,)).fetchone()
     return jsonify({"violation":obj(v),"alert":obj(a),"simulated":True}),201
 
@@ -1132,6 +1138,7 @@ def ingest_detection():
         message = f"Helmet missing detected (confidence {confidence:.0%})."
         ac = d.execute("INSERT INTO alerts(violation_id,message,created_at) VALUES(?,?,?)", (vid, message, now()))
         d.commit()
+        hardware.notify(ac.lastrowid)
         violation = d.execute("SELECT * FROM violations WHERE id=?", (vid,)).fetchone()
         alert = d.execute("SELECT * FROM alerts WHERE id=?", (ac.lastrowid,)).fetchone()
 
