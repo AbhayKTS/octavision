@@ -290,7 +290,7 @@ class ViolationManagementService:
             ).fetchone()
 
             a = d.execute(
-                """SELECT a.*, v.site_id, v.camera_id, v.zone_id, v.ppe_type, v.snapshot_path,
+                """SELECT a.*, v.site_id, v.camera_id, v.zone_id, v.ppe_type, v.snapshot_path, v.source,
                           s.name as site_name, c.name as camera_name, z.name as zone_name
                    FROM alerts a
                    JOIN violations v ON v.id=a.violation_id
@@ -444,7 +444,7 @@ class ViolationManagementService:
 
     def get_alerts(self, limit: int = 200) -> list:
         """Query alerts with violation context."""
-        sql = """SELECT a.*, v.site_id, v.camera_id, v.zone_id, v.ppe_type, v.snapshot_path,
+        sql = """SELECT a.*, v.site_id, v.camera_id, v.zone_id, v.ppe_type, v.snapshot_path, v.source,
                         s.name as site_name, c.name as camera_name, z.name as zone_name
                  FROM alerts a
                  JOIN violations v ON v.id=a.violation_id

@@ -846,6 +846,41 @@ def violations():
     rows = violation_service.get_violations(status=status, site_id=site_int, q=q)
     return jsonify(rows)
 
+@app.get('/api/evidence')
+def evidence_gallery():
+    """Page through local snapshot references without reading or uploading image bytes."""
+    import re
+    try:
+        limit = int(request.args.get('limit', 60))
+        before = request.args.get('before')
+        before = int(before) if before is not None else None
+        if not 1 <= limit <= 100 or (before is not None and before <= 0): raise ValueError()
+    except (TypeError, ValueError):
+        return err('limit must be 1–100 and before must be a positive ID.')
+    clauses = ["v.snapshot_path LIKE '/api/snapshots/%'"]
+    args = []
+    if before is not None:
+        clauses.append('v.id < ?'); args.append(before)
+    with dbconn() as d:
+        rows = d.execute("""SELECT v.id,v.site_id,v.camera_id,v.zone_id,v.ppe_type,v.status,v.source,v.occurred_at,v.snapshot_path,
+                          s.name site_name,c.name camera_name,z.name zone_name
+                          FROM violations v JOIN sites s ON s.id=v.site_id
+                          LEFT JOIN cameras c ON c.id=v.camera_id LEFT JOIN zones z ON z.id=v.zone_id
+                          WHERE """ + ' AND '.join(clauses) + ' ORDER BY v.id DESC LIMIT ?', (*args, limit + 1)).fetchall()
+    page = rows[:limit]
+    items = []
+    root = SNAPS.resolve()
+    for row in page:
+        record = obj(row)
+        name = record['snapshot_path'][len('/api/snapshots/'):]
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+', name) or '..' in name or Path(name).suffix.lower() not in {'.jpg','.jpeg','.png','.webp','.svg'}:
+            continue
+        path = (root / name).resolve()
+        record['available'] = path.parent == root and path.is_file()
+        items.append(record)
+    return jsonify({'items': items, 'next_before': page[-1]['id'] if len(rows) > limit and page else None})
+
+
 @app.patch("/api/violations/<int:vid>")
 def resolve_violation(vid):
     x = request.get_json(silent=True) or {}

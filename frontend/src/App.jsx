@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   Activity,
+  Database,
   ArrowUpRight,
   AlertTriangle,
   Bell,
@@ -34,6 +35,7 @@ import {
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import ModelInferencePanel from './components/ModelInferencePanel';
 import ROIEditor, { PPEChoices } from './components/ROIEditor';
+import EvidenceGallery from './components/EvidenceGallery';
 import MultiCameraMonitor from './components/MultiCameraMonitor';
 
 const API_BASE = (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000').replace(/\/$/, '');
@@ -126,6 +128,7 @@ export default function App() {
   const [zones, setZones] = useState([]);
   const [viol, setViol] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [alertFilter, setAlertFilter] = useState('All');
   const [models, setModels] = useState([]);
   const [report, setReport] = useState(null);
   const [reportPeriod, setReportPeriod] = useState('weekly');
@@ -410,6 +413,7 @@ export default function App() {
             ['Live Monitoring', Video],
             ['Violations', AlertTriangle, activeViolationsCount],
             ['Alert Center', Bell, activeAlertsCount],
+            ['Database', Database],
           ].map(([n, I, count]) => (
             <button
               key={n}
@@ -686,6 +690,11 @@ export default function App() {
             </>
           )}
 
+          {page === 'Database' && <EvidenceGallery apiBase={API} onOpen={async (id) => {
+            try { setSelectedViolation(await api(`/violations/${id}`)); }
+            catch (e) { setError(`Could not load evidence details: ${e.message}`); }
+          }} />}
+
           {/* ── Page: Violations (Requirement 5) ── */}
           {page === 'Violations' && (
             <>
@@ -767,14 +776,11 @@ export default function App() {
                 desc="Real-time notifications with safety audio chime. Review, acknowledge, and resolve violations directly."
               />
 
-              <div className="alert-summary">
-                <b>{activeAlertsCount} active alerts</b>
-                <small>Auto-polling every 5 seconds · Audible alarm {soundEnabled ? 'Enabled' : 'Muted'}</small>
-              </div>
-
+              <div className="alerts-overview"><div><span>ALERT ACTIVITY</span><strong>{activeAlertsCount}</strong><p>active alerts awaiting acknowledgement</p></div><div className="alerts-overview-side"><b>{alerts.length - activeAlertsCount}</b><small>acknowledged</small><span className="alerts-live"><i/> {apiState === 'connected' ? 'Updates every 5 seconds' : 'Backend unavailable'}</span><small>Sound {soundEnabled ? 'on' : 'muted'}</small></div></div>
+              <div className="alerts-section-head"><div><h2>Notification feed</h2><p>Review detections and take action.</p></div><div className="alerts-tabs" aria-label="Filter alerts">{['All','Active','Acknowledged'].map(option => <button key={option} type="button" className={alertFilter === option ? 'selected' : ''} onClick={() => setAlertFilter(option)} aria-pressed={alertFilter === option}>{option}</button>)}</div></div>
               <div className="alert-list">
-                {alerts.length ? (
-                  alerts.map((a) => {
+                {alerts.filter(a => alertFilter === 'All' || a.status === alertFilter).length ? (
+                  alerts.filter(a => alertFilter === 'All' || a.status === alertFilter).map((a) => {
                     const isHelmet = (a.ppe_type || '').includes('helmet') || (a.message || '').includes('Helmet');
                     return (
                       <div className="panel alert-card" key={a.id}>
@@ -783,7 +789,7 @@ export default function App() {
                         </div>
                         <div className="alert-copy">
                           <div className={`alert-type-label ${isHelmet ? '' : 'warn'}`}>
-                            {isHelmet ? 'Critical PPE Alert' : 'PPE Warning'}
+                            {isHelmet ? 'Critical PPE Alert' : 'PPE Warning'} {['simulated', 'api_test'].includes(a.source) && <span className="record-test">{a.source === 'simulated' ? 'SIMULATED' : 'TEST'}</span>}
                           </div>
                           <div>
                             <b>{a.message}</b>
@@ -828,7 +834,7 @@ export default function App() {
                     );
                   })
                 ) : (
-                  <Empty title="No alerts yet" text="When a camera detects missing PPE, instant alerts will trigger here." />
+                  <Empty title={alerts.length ? 'No alerts in this view' : 'No alerts yet'} text={alerts.length ? 'Choose another filter to review other alerts.' : 'Recorded alerts will appear here when a supported violation is detected.'} />
                 )}
               </div>
             </>
@@ -1224,20 +1230,7 @@ export default function App() {
             <div className="drawer-body">
               {/* Evidence Snapshot */}
               <div className="drawer-snapshot">
-                {selectedViolation.snapshot_path ? (
-                  <img
-                    src={`${API_BASE}${selectedViolation.snapshot_path}`}
-                    alt={`Evidence Snapshot #${selectedViolation.id}`}
-                    onError={(e) => {
-                      e.target.style.display = 'none';
-                    }}
-                  />
-                ) : (
-                  <div className="drawer-snapshot-empty">
-                    <Video size={36} style={{ marginBottom: 8, opacity: 0.5 }} />
-                    <p>No snapshot captured for this event record.</p>
-                  </div>
-                )}
+                <EvidenceSnapshot key={selectedViolation.id} record={selectedViolation} />
               </div>
 
               {/* Forensic Details Fields Grid */}
@@ -1278,9 +1271,9 @@ export default function App() {
                 <div className="drawer-field">
                   <label>Model Confidence</label>
                   <span>
-                    {selectedViolation.confidence
+                    {Number.isFinite(selectedViolation.confidence)
                       ? `${(selectedViolation.confidence * 100).toFixed(1)}%`
-                      : '92.0%'}
+                      : 'Unavailable'}
                   </span>
                 </div>
 
@@ -1317,7 +1310,7 @@ export default function App() {
                   </button>
                 )}
 
-                {selectedViolation.snapshot_path && (
+                {isLocalSnapshot(selectedViolation.snapshot_path) && (
                   <a
                     href={`${API_BASE}${selectedViolation.snapshot_path}`}
                     target="_blank"
@@ -1374,6 +1367,16 @@ function Pill({ value }) {
   );
 }
 
+function isLocalSnapshot(path) {
+  return typeof path === 'string' && /^\/api\/snapshots\/[a-zA-Z0-9_.-]+$/.test(path) && !path.includes('..');
+}
+
+function EvidenceSnapshot({record}) {
+  const [failed, setFailed] = useState(false);
+  if (!isLocalSnapshot(record.snapshot_path) || failed) return <div className="drawer-snapshot-empty"><Video size={36} style={{marginBottom:8,opacity:.5}}/><p>Local evidence image unavailable for this event.</p></div>;
+  return <img src={`${API_BASE}${record.snapshot_path}`} alt={`Evidence snapshot ${record.id}`} onError={() => setFailed(true)} />;
+}
+
 function Empty({ title, text }) {
   return (
     <div className="empty">
@@ -1394,7 +1397,7 @@ function ViolationCardsList({ violations, onSelect, onResolve }) {
     <div className="violation-list">
       {violations.map((v) => {
         const isHelmet = (v.ppe_type || '').includes('helmet');
-        const ppeTitle = isHelmet ? 'Helmet Not Detected' : 'Safety Vest Missing';
+        const ppeTitle = v.ppe_type ? `${v.ppe_type.replaceAll('_', ' ').replaceAll(',', ' + ')} missing` : 'PPE event';
         const camLabel = v.camera_name || `Camera #${v.camera_id || '—'}`;
         const timeFormatted = v.occurred_at
           ? new Date(v.occurred_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -1405,7 +1408,9 @@ function ViolationCardsList({ violations, onSelect, onResolve }) {
             className="violation-card"
             key={v.id}
             onClick={() => onSelect(v)}
-            title="Click to view captured evidence details"
+            title="View captured evidence details"
+            role="button" tabIndex={0}
+            onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(v); } }}
           >
             {/* Color accent bar */}
             <div className={`violation-card-accent ${v.status === 'Open' ? 'open' : 'resolved'}`} />
@@ -1418,7 +1423,7 @@ function ViolationCardsList({ violations, onSelect, onResolve }) {
 
               {/* Title & Metadata */}
               <div className="violation-card-info">
-                <div className="violation-card-type">{ppeTitle}</div>
+                <div className="violation-card-type">{ppeTitle} <span className="record-id">#{v.id}</span> {['simulated','api_test'].includes(v.source) && <span className="record-test">{v.source === 'simulated' ? 'SIMULATED' : 'TEST'}</span>}</div>
                 <div className="violation-card-meta">
                   <span>
                     <Video size={12} /> {camLabel}
