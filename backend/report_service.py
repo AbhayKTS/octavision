@@ -78,3 +78,41 @@ def generate_report(db, period, site_id=None):
             'recent_events': [dict(row) for row in rows[:10]],
             'zone_checks': checks, 'recommendations': recommendations,
             'limitations': ['Zone checks describe current configuration, not historical monitoring uptime.', 'Counts include model and adapter events only; simulated and API test events are excluded.', 'Compliance percentage and model accuracy cannot be determined from violation records alone.', 'Camera connectivity and model class compatibility were not checked.', 'Evidence counts reflect stored references, not verification that image files exist.', 'Events are not unique workers; duplicates and detection gaps can affect counts.', 'Previous-period counts are not adjusted for monitoring time.']}
+
+
+def generate_site_trends(db, period, site_id=None):
+    """Daily UTC site event counts, including explicitly labelled test events."""
+    if period not in ('weekly', 'monthly'):
+        raise ValueError('period must be weekly or monthly')
+    days = 7 if period == 'weekly' else 30
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=days - 1)
+    if site_id is not None and not db.execute('SELECT 1 FROM sites WHERE id=?', (site_id,)).fetchone():
+        raise LookupError('Site not found.')
+    params = [start.isoformat(), end.isoformat()]
+    site_filter = ''
+    if site_id is not None:
+        site_filter = ' AND v.site_id=?'
+        params.append(site_id)
+    records = db.execute('''SELECT v.site_id, date(v.occurred_at) day, COUNT(*) count,
+                            SUM(CASE WHEN v.source IN ('simulated','api_test') THEN 1 ELSE 0 END) test_count
+                            FROM violations v WHERE date(v.occurred_at) BETWEEN ? AND ?''' + site_filter +
+                         ' GROUP BY v.site_id, date(v.occurred_at)', params).fetchall()
+    counts = {(row['site_id'], row['day']): (row['count'], row['test_count']) for row in records}
+    relevant = {row['site_id'] for row in records}
+    if site_id is None:
+        sites = db.execute('SELECT id,name,archived_at FROM sites ORDER BY name COLLATE NOCASE,id').fetchall()
+        sites = [s for s in sites if s['archived_at'] is None or s['id'] in relevant]
+    else:
+        sites = db.execute('SELECT id,name,archived_at FROM sites WHERE id=?', (site_id,)).fetchall()
+    series = []
+    for site in sites:
+        points = []
+        for i in range(days):
+            day = (start + timedelta(days=i)).isoformat()
+            count, test_count = counts.get((site['id'], day), (0, 0))
+            points.append({'date':day, 'count':count, 'test_count':test_count})
+        series.append({'site_id':site['id'], 'site_name':site['name'], 'archived':bool(site['archived_at']),
+                       'total_events':sum(p['count'] for p in points),
+                       'test_events':sum(p['test_count'] for p in points), 'days':points})
+    return {'period':period, 'timezone':'UTC', 'start_date':start.isoformat(), 'end_date':end.isoformat(), 'sites':series}

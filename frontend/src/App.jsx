@@ -36,6 +36,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import ModelInferencePanel from './components/ModelInferencePanel';
 import ROIEditor, { PPEChoices } from './components/ROIEditor';
 import EvidenceGallery from './components/EvidenceGallery';
+import SiteTrends from './components/SiteTrends';
 import MultiCameraMonitor from './components/MultiCameraMonitor';
 
 const API_BASE = (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000').replace(/\/$/, '');
@@ -1181,6 +1182,7 @@ export default function App() {
                 <div className="form-actions"><button className="btn primary" onClick={generateReport} disabled={reportBusy}>{reportBusy ? 'Generating…' : 'Generate report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print / Save PDF</button>}</div>
                 {reportError && <p role="alert">{reportError}</p>}
               </section>
+              <SiteTrends apiBase={API} period={reportPeriod} siteId={reportSite} />
               {!report && <Empty title="Generate an analysis" text="Choose a period and site to review recorded events and current zone setup." />}
               {report && <div className="analysis-report">
                 <div className="report-banner"><FileText /><div><b>{report.period === 'weekly' ? 'Weekly' : 'Monthly'} safety report</b><small>{report.start_date} to {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</small></div><strong>{report.total_events}<small>recorded events</small></strong></div>
