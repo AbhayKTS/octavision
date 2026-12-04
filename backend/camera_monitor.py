@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import cv2
 import numpy as np
 import requests
+import remote_storage
 
 
 def camera_source(camera):
@@ -107,8 +108,9 @@ class Monitor:
                 if result.get('evidence_warning'): self.evidence_warning = result['evidence_warning']
                 self.last_inference_at = time.time(); self.state = 'monitoring'; self.error = ''
         except Exception as exc:
+            message = 'Laptop storage is offline or unavailable. Events cannot be saved.' if isinstance(exc, remote_storage.StorageUnavailable) else 'Inference or event storage failed. Check the backend and camera configuration.'
             with self.lock:
-                self.frame = None; self.result = None; self.state = 'error'; self.error = 'Inference or event storage failed. Check the backend and camera configuration.'
+                self.frame = None; self.result = None; self.state = 'error'; self.error = message
             # Configuration/persistence/inference failure must be visible; do not label as monitoring.
             self.stop_event.wait(2)
 

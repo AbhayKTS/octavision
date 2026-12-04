@@ -20,13 +20,15 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import remote_storage
 
 
 class ViolationManagementService:
     def __init__(self, db_path: Path, snaps_dir: Path, cooldown_secs: int = 25):
         self._db_path = Path(db_path)
         self.snaps_dir = Path(snaps_dir)
-        self.snaps_dir.mkdir(parents=True, exist_ok=True)
+        if not remote_storage.enabled():
+            self.snaps_dir.mkdir(parents=True, exist_ok=True)
         self.cooldown_secs = cooldown_secs
 
         # In-memory cooldown tracker: {camera_id: {ppe_type: last_unix_time}}
@@ -42,6 +44,7 @@ class ViolationManagementService:
         self._db_path = Path(val)
 
     def _dbconn(self):
+        if remote_storage.enabled(): return remote_storage.Connection()
         c = sqlite3.connect(self._db_path)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA foreign_keys=ON")
@@ -173,9 +176,12 @@ class ViolationManagementService:
         # Save to disk
         ts_slug = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"evidence_{ts_slug}_{uuid.uuid4().hex[:8]}.jpg"
-        file_path = self.snaps_dir / filename
-        cv2.imwrite(str(file_path), canvas, [cv2.IMWRITE_JPEG_QUALITY, 90])
-
+        ok, encoded = cv2.imencode('.jpg', canvas, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok: raise OSError('Could not encode evidence image.')
+        if remote_storage.enabled():
+            remote_storage.put_snapshot(filename, encoded.tobytes())
+        else:
+            (self.snaps_dir / filename).write_bytes(encoded.tobytes())
         return f"/api/snapshots/{filename}"
 
     def record_violation(
@@ -248,12 +254,10 @@ class ViolationManagementService:
                     confidence=confidence,
                     occurred_at=occurred_ts,
                 )
+            except remote_storage.StorageUnavailable:
+                raise
             except Exception as e:
                 snapshot_url = ""
-
-        # Update cooldown timestamp
-        if check_cooldown:
-            self.touch_cooldown(camera_id, ppe_normalized)
 
         # Alert configuration
         is_critical = ppe_normalized == "helmet"
@@ -278,6 +282,8 @@ class ViolationManagementService:
             )
             aid = cur_alert.lastrowid
             d.commit()
+            if check_cooldown:
+                self.touch_cooldown(camera_id, ppe_normalized)
 
             v = d.execute(
                 """SELECT v.*, s.name as site_name, c.name as camera_name, z.name as zone_name

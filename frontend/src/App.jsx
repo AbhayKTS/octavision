@@ -206,7 +206,7 @@ export default function App() {
       setError('');
     } catch (e) {
       setApiState('offline');
-      setError(`Backend connection failed: ${e.message}. Start Flask in the backend.`);
+      setError(e.message.includes('Laptop storage') ? e.message : `Could not load OctaVision data: ${e.message}. Check the backend and storage connection.`);
     }
   }, [camForm.site_id, zoneForm.site_id]);
 

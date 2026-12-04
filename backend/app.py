@@ -25,6 +25,7 @@ from ai_report_service import generate_ai_insights, generate_gemini_insights, AI
 from pi_config import get_pi_config, check_pi_status, PI_STREAM_URL
 from pi_camera_worker import PiCameraWorker
 from camera_monitor import MonitorManager, camera_source
+import remote_storage
 
 logger = logging.getLogger("octavision.api")
 
@@ -42,13 +43,14 @@ def now():
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 def dbconn():
+    if remote_storage.enabled(): return remote_storage.Connection()
     c = sqlite3.connect(DB_PATH)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     return c
 
 def init_db():
-    SNAPS.mkdir(parents=True, exist_ok=True)
+    if not remote_storage.enabled(): SNAPS.mkdir(parents=True, exist_ok=True)
     violation_service.db_path = DB_PATH
     with dbconn() as d:
         d.executescript("""
@@ -291,7 +293,14 @@ def _pending_configuration(d, camera_id):
 
 
 @app.get("/api/health")
-def health(): return jsonify({"ok":True,"service":"OctaVision API","time":now()})
+def health():
+    if remote_storage.enabled(): remote_storage.request('GET','/v1/health')
+    return jsonify({"ok":True,"service":"OctaVision API","storage":"laptop" if remote_storage.enabled() else "local", "time":now()})
+
+@app.get('/api/storage/status')
+def storage_status():
+    if remote_storage.enabled(): remote_storage.request('GET','/v1/health')
+    return jsonify({'online':True, 'location':'laptop' if remote_storage.enabled() else 'local'})
 
 
 def _pi_worker_request(path, *, payload=None, params=None):
@@ -423,6 +432,8 @@ def model_infer():
                     image_input=image,
                 )
                 recorded_violations = res.get("created", [])
+        except remote_storage.StorageUnavailable:
+            return err('Laptop storage is offline or unavailable. Events cannot be saved.', 503)
         except Exception:
             logger.exception("Error processing inference violations")
             return err("Could not persist detected violations.", 503)
@@ -646,7 +657,8 @@ def _process_monitor_frame(camera, image, confidence, stopped):
         saved = violation_service.process_frame_detections(site_id=config['site_id'], camera_id=camera['id'], detections=inference['detections'], image_input=image)
         for item in saved.get('created', []):
             snapshot = item.get('snapshot_path') or ''
-            if not snapshot or not (violation_service.snaps_dir / Path(snapshot).name).is_file():
+            exists = (remote_storage.snapshot_exists(Path(snapshot).name) if remote_storage.enabled() and snapshot else bool(snapshot and (violation_service.snaps_dir / Path(snapshot).name).is_file()))
+            if not exists:
                 inference['evidence_warning'] = 'An alert was saved without an evidence image. Check laptop storage.'
                 break
     return inference
@@ -876,7 +888,7 @@ def evidence_gallery():
         if not re.fullmatch(r'[A-Za-z0-9_.-]+', name) or '..' in name or Path(name).suffix.lower() not in {'.jpg','.jpeg','.png','.webp','.svg'}:
             continue
         path = (root / name).resolve()
-        record['available'] = path.parent == root and path.is_file()
+        record['available'] = remote_storage.snapshot_exists(name) if remote_storage.enabled() else path.parent == root and path.is_file()
         items.append(record)
     return jsonify({'items': items, 'next_before': page[-1]['id'] if len(rows) > limit and page else None})
 
@@ -927,7 +939,8 @@ def simulate():
         if not zone: return err("Add a hazard zone to this site first.",409)
         filename=f"demo_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{event_key[:8]}.svg"
         svg=f"""<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><rect width="960" height="540" fill="#101827"/><rect x="24" y="24" width="912" height="492" rx="18" fill="#1d293b" stroke="#64748b"/><text x="56" y="76" fill="#f8fafc" font-size="28" font-family="Arial">OctaVision - SIMULATED EVENT</text><rect x="56" y="112" width="848" height="260" rx="12" fill="#26364c"/><rect x="420" y="155" width="120" height="175" rx="18" fill="none" stroke="#f87171" stroke-width="5"/><circle cx="480" cy="190" r="28" fill="#cbd5e1"/><path d="M445 223 L515 223 L535 315 L425 315 Z" fill="#64748b"/><text x="56" y="418" fill="#fca5a5" font-size="25" font-family="Arial">PPE missing: {ppe}</text><text x="56" y="458" fill="#cbd5e1" font-size="18" font-family="Arial">Placeholder image - not a real camera snapshot.</text><text x="56" y="488" fill="#94a3b8" font-size="16" font-family="Arial">{ts}</text></svg>"""
-        (SNAPS/filename).write_text(svg,encoding="utf-8")
+        if remote_storage.enabled(): remote_storage.put_snapshot(filename, svg.encode("utf-8"))
+        else: (SNAPS/filename).write_text(svg,encoding="utf-8")
         cur=d.execute("INSERT INTO violations(event_key,site_id,camera_id,zone_id,ppe_type,snapshot_path,occurred_at) VALUES(?,?,?,?,?,?,?)",(event_key,sid,cam["id"],zone["id"],ppe,f"/api/snapshots/{filename}",ts))
         vid=cur.lastrowid; message=f"Confirmed simulated PPE violation: {ppe.replace(',', ' + ')} missing."
         ac=d.execute("INSERT INTO alerts(violation_id,message,created_at) VALUES(?,?,?)",(vid,message,ts))
@@ -1132,7 +1145,12 @@ def ingest_detection():
     }), 201
 
 @app.get("/api/snapshots/<path:filename>")
-def snapshot(filename): return send_from_directory(SNAPS, filename)
+def snapshot(filename):
+    if remote_storage.enabled():
+        try: remote = remote_storage.get_snapshot(filename)
+        except remote_storage.SnapshotMissing: return err('Evidence image not found.', 404)
+        return Response(remote.content, content_type=remote.headers.get('Content-Type', 'application/octet-stream'), headers={'Cache-Control':'no-store'})
+    return send_from_directory(SNAPS, filename)
 
 
 @app.get("/api/violations/<int:vid>")
@@ -1236,12 +1254,16 @@ def models():
     with dbconn() as d: rows=d.execute("SELECT * FROM model_registry ORDER BY id").fetchall()
     return jsonify([obj(x) for x in rows])
 
+@app.errorhandler(remote_storage.StorageUnavailable)
+def storage_offline(_):
+    return err('Laptop storage is offline or unavailable. Events cannot be saved.', 503)
+
 @app.errorhandler(404)
 def missing(_): return jsonify({"error":"Endpoint not found."}),404
 
 if __name__=="__main__":
     init_db()
-    print(f"OctaVision API running; database: {DB_PATH}")
+    print("OctaVision API running; storage: laptop remote service" if remote_storage.enabled() else f"OctaVision API running; database: {DB_PATH}")
     import sys, os
     port = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else int(os.environ.get("PORT", 5000))
     app.run(host=os.environ.get("OCTAVISION_HOST", "127.0.0.1"), port=port, debug=False, threaded=True)
