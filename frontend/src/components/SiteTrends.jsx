@@ -6,6 +6,34 @@ function label(date, period) {
   return d.toLocaleDateString(undefined, { timeZone:'UTC', ...(period === 'weekly' ? {weekday:'short'} : {day:'numeric',month:'short'}) });
 }
 
+// Older backends provide only the most recent 500 violation rows.
+function legacyTrends(records, sites, period, siteId) {
+  const end = new Date(); end.setUTCHours(0,0,0,0);
+  const days = period === 'weekly' ? 7 : 30;
+  const dates = Array.from({length:days}, (_, i) => new Date(end.getTime() - (days - 1 - i) * 86400000).toISOString().slice(0,10));
+  const index = new Map(sites.map(site => [String(site.id), {site_id:site.id, site_name:site.name, archived:false}]));
+  const points = new Map();
+  for (const row of records) {
+    if (!row.occurred_at || row.site_id == null) continue;
+    // SQLite date() interprets timezone-less timestamps as UTC.
+    const raw = String(row.occurred_at);
+    const stamp = new Date(/[zZ]$|[+-]\d{2}:\d{2}$/.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`);
+    if (Number.isNaN(stamp.getTime())) continue;
+    const day=stamp.toISOString().slice(0,10), id=String(row.site_id);
+    if (!dates.includes(day) || (siteId && id !== String(siteId))) continue;
+    if (!index.has(id)) index.set(id,{site_id:row.site_id,site_name:row.site_name || `Site #${id}`,archived:true});
+    const key=`${id}:${day}`, value=points.get(key) || {count:0,test_count:0};
+    value.count += 1;
+    if (['simulated','api_test'].includes(row.source)) value.test_count += 1;
+    points.set(key,value);
+  }
+  const result=[...index.values()].filter(site => !siteId || String(site.site_id) === String(siteId)).map(site => {
+    const entries=dates.map(date => ({date,...(points.get(`${site.site_id}:${date}`) || {count:0,test_count:0})}));
+    return {...site,total_events:entries.reduce((n,p)=>n+p.count,0),test_events:entries.reduce((n,p)=>n+p.test_count,0),days:entries};
+  });
+  return {period,timezone:'UTC',start_date:dates[0],end_date:dates[dates.length-1],sites:result,legacy:true};
+}
+
 export default function SiteTrends({apiBase, period, siteId}) {
   const [state, setState] = useState({loading:true, data:null, error:''});
   useEffect(() => {
@@ -17,8 +45,16 @@ export default function SiteTrends({apiBase, period, siteId}) {
         const params = new URLSearchParams({period});
         if (siteId) params.set('site_id', siteId);
         const response = await fetch(`${apiBase}/reports/site-trends?${params}`, {signal:controller.signal});
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(response.status === 404 && (!data.error || data.error === 'Endpoint not found.') ? 'Site trends are unavailable. Pull the latest code and restart the backend.' : (data.error || 'Could not load site trends.'));
+        let data = await response.json().catch(() => ({}));
+        if (response.status === 404 && (!data.error || data.error === 'Endpoint not found.')) {
+          const [violationsResponse, sitesResponse] = await Promise.all([
+            fetch(`${apiBase}/violations`, {signal:controller.signal}), fetch(`${apiBase}/sites`, {signal:controller.signal}),
+          ]);
+          if (!violationsResponse.ok || !sitesResponse.ok) throw new Error('Site trends are unavailable. Pull the latest code and restart the correct backend.');
+          const [records, sites] = await Promise.all([violationsResponse.json(), sitesResponse.json()]);
+          if (!Array.isArray(records) || !Array.isArray(sites)) throw new Error('The backend returned an invalid response.');
+          data = legacyTrends(records, sites, period, siteId);
+        } else if (!response.ok) throw new Error(data.error || 'Could not load site trends.');
         if (!Array.isArray(data.sites)) throw new Error('The backend returned an invalid site trends response.');
         if (alive) setState({loading:false,data,error:''});
       } catch(e) {
@@ -32,6 +68,7 @@ export default function SiteTrends({apiBase, period, siteId}) {
   }, [apiBase, period, siteId]);
   return <section className="site-trends-section" aria-labelledby="site-trends-title">
     <div className="site-trends-header"><div><span className="eyebrow">SITE ACTIVITY</span><h2 id="site-trends-title">Violation trends by site</h2><p>Recorded events by UTC day · updates every 5 seconds while this page is open</p></div><span className="chip">{state.error ? 'OFFLINE' : state.loading ? 'LOADING' : 'LIVE · 5s'}</span></div>
+    {state.data?.legacy && <div className="roi-warning" role="status"><b>Backend update needed.</b> Charts use up to the latest 500 records and may be incomplete. Pull the latest code and restart Flask for complete site trends.</div>}
     {state.error && <div className="model-error" role="alert">{state.error}</div>}
     {state.loading && <p className="site-trends-empty" role="status">Loading site activity…</p>}
     {!state.loading && !state.error && !state.data?.sites?.length && <p className="site-trends-empty">No sites are available for this period.</p>}
