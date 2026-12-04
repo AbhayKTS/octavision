@@ -18,6 +18,17 @@ class FakeDevice:
 
 
 class HardwareAlertsTests(unittest.TestCase):
+    def test_red_only_mode(self):
+        env = {'OCTAVISION_HARDWARE_ENABLED': '1', 'OCTAVISION_GPIO_RED': '17', 'OCTAVISION_BUZZER_SECONDS': '0.1'}
+        with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, {'gpiozero': types.SimpleNamespace(DigitalOutputDevice=FakeDevice)}):
+            hw = HardwareAlerts()
+            hw.notify(1)
+            hw.queue.join()
+            self.assertEqual(hw.red.actions, ['on', 'off'])
+            self.assertIsNone(hw.buzzer)
+            self.assertEqual(hw.status()['signalled'], 1)
+            hw.close()
+
     def test_disabled_by_default(self):
         with patch.dict(os.environ, {'OCTAVISION_HARDWARE_ENABLED': '0'}):
             hw = HardwareAlerts()
