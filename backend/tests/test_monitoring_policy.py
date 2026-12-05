@@ -7,6 +7,14 @@ def det(label, bbox):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_missing_equipment_is_assigned_to_the_same_person(self):
+        config = {'required_ppe':['helmet','vest'], 'zones':[]}
+        detections = [det('person',(10,10,90,90)), det('no_helmet',(30,10,50,25)), det('no_vest',(20,40,80,60))]
+        _, result = apply_policy(detections, config, 100, 100)
+        missing = [d for d in result if d['normalized_label'].startswith('no_')]
+        self.assertEqual(len(missing), 2)
+        self.assertEqual({d['frame_person_index'] for d in missing}, {0})
+
     def test_outside_worker_and_their_missing_helmet_are_excluded(self):
         config = {'required_ppe': ['helmet'], 'zones': [{'id': 1, 'required_ppe': ['helmet'], 'geometry': {'type':'rectangle', 'x':0, 'y':0, 'width':.5, 'height':1}}]}
         detections = [det('person', (5, 10, 35, 90)), det('person', (60, 10, 90, 90)), det('no_helmet', (65, 10, 85, 25))]

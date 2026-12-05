@@ -14,7 +14,7 @@ def generate_ai_insights(report):
     if not key:
         raise AIReportError('OpenAI API key is not configured on the backend.')
     model = os.environ.get('OCTAVISION_OPENAI_MODEL', 'gpt-4.1-mini').strip()
-    allowed = {'helmet', 'vest', 'gloves', 'goggles', 'face_shield', 'respirator', 'chemical_suit', 'protective_boots'}
+    allowed = {'helmet', 'vest', 'ppe_kit', 'gloves', 'goggles', 'face_shield', 'respirator', 'chemical_suit', 'protective_boots'}
     counts = Counter()
     for item in report['by_equipment']:
         counts[item['equipment'] if item['equipment'] in allowed else 'other'] += item['count']
@@ -56,7 +56,7 @@ def generate_gemini_insights(report):
     model = os.environ.get('OCTAVISION_GEMINI_MODEL', 'gemini-2.5-flash').strip()
     if not re.fullmatch(r'[A-Za-z0-9._-]{1,100}', model):
         raise AIReportError('Invalid Gemini model configuration.')
-    allowed = {'helmet', 'vest', 'gloves', 'goggles', 'face_shield', 'respirator', 'chemical_suit', 'protective_boots'}
+    allowed = {'helmet', 'vest', 'ppe_kit', 'gloves', 'goggles', 'face_shield', 'respirator', 'chemical_suit', 'protective_boots'}
     counts = Counter()
     for item in report['by_equipment']:
         counts[item['equipment'] if item['equipment'] in allowed else 'other'] += item['count']

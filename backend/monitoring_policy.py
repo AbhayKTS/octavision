@@ -49,7 +49,7 @@ def apply_policy(detections, config, width, height):
     all_ppe = set(config['required_ppe']) | {p for z in config['zones'] for p in z['required_ppe']}
     for p in all_ppe:
         counts[p] = counts['no_' + p] = 0
-    for person in active:
+    for person_index, person in enumerate(active):
         gear = person.pop('_gear')
         labels = {d['normalized_label'] for d in gear}
         missing = {p for p in person['required_ppe'] if 'no_' + p in labels}
@@ -62,5 +62,6 @@ def apply_policy(detections, config, width, height):
             counts[label] = counts.get(label, 0) + 1
             d['is_violation'] = label.startswith('no_') and label[3:] in missing
             d['zone_ids'] = person['zone_ids']
+            d['frame_person_index'] = person_index
             result.append(d)
     return counts, result

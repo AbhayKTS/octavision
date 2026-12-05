@@ -73,6 +73,27 @@ class ViolationServiceTests(unittest.TestCase):
             self.assertIn(response.status_code, (400, 404))
         self.assertEqual(self.client.get("/api/violations").get_json(), [])
 
+    def test_combined_kit_and_cooldown(self):
+        payload = {'site_id': self.site_id, 'camera_id': self.camera_id, 'detections': [
+            {'normalized_label':'no_helmet','confidence':.6,'is_violation':True,'frame_person_index':0},
+            {'normalized_label':'no_vest','confidence':.9,'is_violation':True,'frame_person_index':0}]}
+        with patch('violation_service.hardware.notify') as notify:
+            first = self.client.post('/api/violations/from-inference', json=payload).get_json()
+            second = self.client.post('/api/violations/from-inference', json=payload).get_json()
+            self.assertEqual(notify.call_count, 1)
+        self.assertEqual(len(first['created']), 1)
+        self.assertEqual(first['created'][0]['violation']['ppe_type'], 'ppe_kit')
+        self.assertEqual(first['created'][0]['violation']['confidence'], .6)
+        self.assertIn('PPE kit missing (helmet + vest)', first['created'][0]['alert']['message'])
+        self.assertEqual(second['suppressed'], 1)
+
+    def test_different_people_are_not_combined(self):
+        payload = {'site_id': self.site_id, 'camera_id': self.camera_id, 'detections': [
+            {'normalized_label':'no_helmet','confidence':.7,'is_violation':True,'frame_person_index':0},
+            {'normalized_label':'no_vest','confidence':.8,'is_violation':True,'frame_person_index':1}]}
+        result = self.client.post('/api/violations/from-inference', json=payload).get_json()
+        self.assertEqual({item['violation']['ppe_type'] for item in result['created']}, {'helmet', 'vest'})
+
     def test_invalid_detections_and_wrong_site_ppe_are_rejected(self):
         base = {"site_id": self.site_id, "camera_id": self.camera_id}
         for detections in ("bad", [None], [{"normalized_label": "no_helmet", "confidence": float("nan"), "is_violation": True}], [{"normalized_label": "no_chemical_suit", "confidence": .9, "is_violation": True}]):

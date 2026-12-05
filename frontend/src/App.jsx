@@ -387,8 +387,8 @@ export default function App() {
       const matchesStatus = filter === 'All' || v.status === filter;
       const matchesPpe =
         ppeFilter === 'All' ||
-        (ppeFilter === 'helmet' && v.ppe_type === 'helmet') ||
-        (ppeFilter === 'vest' && v.ppe_type === 'vest');
+        (ppeFilter === 'helmet' && ['helmet','ppe_kit'].includes(v.ppe_type)) ||
+        (ppeFilter === 'vest' && ['vest','ppe_kit'].includes(v.ppe_type));
       const matchesSearch = `${v.site_name || ''} ${v.camera_name || ''} ${v.zone_name || ''} ${v.ppe_type || ''}`
         .toLowerCase()
         .includes(search.toLowerCase());
@@ -801,7 +801,7 @@ export default function App() {
               <div className="alert-list">
                 {alerts.filter(a => alertFilter === 'All' || a.status === alertFilter).length ? (
                   alerts.filter(a => alertFilter === 'All' || a.status === alertFilter).map((a) => {
-                    const isHelmet = (a.ppe_type || '').includes('helmet') || (a.message || '').includes('Helmet');
+                    const isHelmet = a.ppe_type === 'ppe_kit' || (a.ppe_type || '').includes('helmet') || (a.message || '').includes('Helmet');
                     return (
                       <div className="panel alert-card" key={a.id}>
                         <AlertEvidenceThumbnail alert={a} onOpen={() => openAlertViolation(a)} />
@@ -1263,7 +1263,7 @@ export default function App() {
                 <div className="drawer-field">
                   <label>Violation Type</label>
                   <span>
-                    {selectedViolation.ppe_type === 'helmet'
+                    {selectedViolation.ppe_type === 'ppe_kit' ? 'PPE Kit Missing (Helmet + Vest)' : selectedViolation.ppe_type === 'helmet'
                       ? 'Helmet Not Detected'
                       : selectedViolation.ppe_type === 'vest'
                       ? 'Safety Vest Missing'
@@ -1448,8 +1448,8 @@ function ViolationCardsList({ violations, onSelect, onResolve }) {
   return (
     <div className="violation-list">
       {violations.map((v) => {
-        const isHelmet = (v.ppe_type || '').includes('helmet');
-        const ppeTitle = v.ppe_type ? `${v.ppe_type.replaceAll('_', ' ').replaceAll(',', ' + ')} missing` : 'PPE event';
+        const isHelmet = v.ppe_type === 'ppe_kit' || (v.ppe_type || '').includes('helmet');
+        const ppeTitle = v.ppe_type === 'ppe_kit' ? 'PPE kit missing (helmet + vest)' : v.ppe_type ? `${v.ppe_type.replaceAll('_', ' ').replaceAll(',', ' + ')} missing` : 'PPE event';
         const camLabel = v.camera_name || `Camera #${v.camera_id || '—'}`;
         const timeFormatted = v.occurred_at
           ? new Date(v.occurred_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })

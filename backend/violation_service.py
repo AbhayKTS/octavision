@@ -203,7 +203,7 @@ class ViolationManagementService:
         Record a violation and generate its alert.
         Handles duplicate suppression via cooldown or unique event_key.
         """
-        ppe_normalized = "helmet" if "helmet" in ppe_type.lower() else "vest" if "vest" in ppe_type.lower() else ppe_type
+        ppe_normalized = ppe_type if ppe_type == 'ppe_kit' else "helmet" if "helmet" in ppe_type.lower() else "vest" if "vest" in ppe_type.lower() else ppe_type
         occurred_ts = occurred_at or self._now_iso()
 
         # Check duplicate suppression cooldown
@@ -251,7 +251,7 @@ class ViolationManagementService:
                     image_input=image_input,
                     detections=detections or [],
                     camera_name=cam_name,
-                    ppe_label=f"{ppe_normalized.replace(chr(95), chr(32)).title()} Missing",
+                    ppe_label="PPE Kit Missing (Helmet + Vest)" if ppe_normalized == 'ppe_kit' else f"{ppe_normalized.replace(chr(95), chr(32)).title()} Missing",
                     confidence=confidence,
                     occurred_at=occurred_ts,
                 )
@@ -261,9 +261,11 @@ class ViolationManagementService:
                 snapshot_url = ""
 
         # Alert configuration
-        is_critical = ppe_normalized == "helmet"
+        is_critical = ppe_normalized in ("helmet", "ppe_kit")
         severity = "Critical" if is_critical else "High"
-        if is_critical:
+        if ppe_normalized == 'ppe_kit':
+            alert_message = f"Critical PPE Alert: PPE kit missing (helmet + vest) ({cam_name}) · Conf: {confidence:.0%}"
+        elif is_critical:
             alert_message = f"Critical PPE Alert: Helmet Not Detected ({cam_name}) · Conf: {confidence:.0%}"
         else:
             alert_message = f"PPE Warning: {ppe_normalized.replace(chr(95), chr(32)).title()} Missing ({cam_name}) · Conf: {confidence:.0%}"
@@ -342,6 +344,27 @@ class ViolationManagementService:
             if ppe:
                 if ppe not in ppe_types_present or det.get("confidence", 0) > ppe_types_present[ppe].get("confidence", 0):
                     ppe_types_present[ppe] = det
+
+        # Combine only detections associated with the same person in this frame.
+        groups = {}
+        for det in violation_dets:
+            person = det.get('frame_person_index')
+            label = det.get('normalized_label')
+            if isinstance(person, int) and not isinstance(person, bool) and label in ('no_helmet', 'no_vest'):
+                groups.setdefault(person, {}).setdefault(label, []).append(det)
+        combined = [group for group in groups.values() if 'no_helmet' in group and 'no_vest' in group]
+        if combined:
+            group = combined[0]
+            helmet = max(group['no_helmet'], key=lambda item: item.get('confidence', 0))
+            vest = max(group['no_vest'], key=lambda item: item.get('confidence', 0))
+            # A combined alert's confidence is bounded by its weaker detection.
+            for label, name in (('no_helmet', 'helmet'), ('no_vest', 'vest')):
+                others = [det for det in violation_dets if det.get('normalized_label') == label and det.get('frame_person_index') != helmet['frame_person_index']]
+                if others:
+                    ppe_types_present[name] = max(others, key=lambda item: item.get('confidence', 0))
+                else:
+                    ppe_types_present.pop(name, None)
+            ppe_types_present['ppe_kit'] = {**helmet, 'confidence': min(helmet.get('confidence', 0), vest.get('confidence', 0))}
 
         created_records = []
         suppressed_count = 0
