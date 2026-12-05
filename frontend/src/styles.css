@@ -2429,6 +2429,20 @@ main { min-width: 0; }
 .gemini-empty { margin-top:22px; padding:27px; border:1px dashed #d6e2f1; border-radius:10px; background:#f9fbfe; color:#71839a; font-size:13px; line-height:1.6; }
 .gemini-empty b { display:block; margin-bottom:4px; color:#304966; }
 .gemini-empty p { margin:0; }
+.install-app-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 11px; border:1px solid #d7e4f6; border-radius:8px; background:#f6f9ff; color:#2459ae; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.install-app-button:hover { background:#eaf2ff; }
+.install-app-button:focus-visible { outline:2px solid #3978e9; outline-offset:2px; }
+.install-modal-backdrop { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:20px; background:#101e32a8; }
+.install-modal { width:min(100%,480px); max-height:85vh; overflow:auto; padding:26px; border-radius:16px; background:#fff; box-shadow:0 25px 70px #10213f42; color:#334961; }
+.install-modal-header { display:flex; justify-content:space-between; align-items:flex-start; gap:15px; }
+.install-modal h2 { margin:6px 0 12px; color:#152d4d; font-size:22px; }
+.install-modal p { margin:8px 0; font-size:13px; line-height:1.6; }
+.install-steps { margin:18px 0; padding:16px; border:1px solid #e2ebf5; border-radius:10px; background:#f8faff; font-size:13px; }
+.install-steps b { color:#213d60; }
+.install-steps p + b { display:block; margin-top:14px; }
+.install-note { color:#6b7f98; }
+.install-warning { padding:10px 12px; border-radius:8px; background:#fff4df; color:#805a20; }
+@media (max-width:480px) { .install-app-button { padding:7px; } .install-app-button span { font-size:11px; } }
 .report-data-overview { display:grid; gap:16px; margin:24px 0; }
 .report-data-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
 .report-data-metrics > div { padding:15px 16px; border:1px solid #e1eaf5; border-radius:10px; background:#f7faff; }

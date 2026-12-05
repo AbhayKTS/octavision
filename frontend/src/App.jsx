@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import {
   Activity,
   Database,
+  Download,
   ArrowUpRight,
   AlertTriangle,
   Bell,
@@ -39,7 +40,7 @@ import EvidenceGallery from './components/EvidenceGallery';
 import SiteTrends from './components/SiteTrends';
 import MultiCameraMonitor from './components/MultiCameraMonitor';
 
-const API_BASE = (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000').replace(/\/$/, '');
+const API_BASE = (window.location.protocol === 'https:' ? '' : (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000')).replace(/\/$/, '');
 const API = `${API_BASE}/api`;
 const DEFAULT_PPE = { general:['helmet','vest'], construction:['helmet','vest','gloves'], road:['helmet','vest','gloves'], chemical:['gloves','goggles','face_shield','respirator','chemical_suit','protective_boots'], mining:['helmet','vest','gloves','protective_boots','respirator'] };
 const TYPES = [
@@ -120,6 +121,20 @@ function playSafetyAlarm() {
 
 export default function App() {
   const [page, setPage] = useState('Overview');
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [installed, setInstalled] = useState(() => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true);
+  useEffect(() => {
+    const available = event => { event.preventDefault(); setInstallPrompt(event); };
+    const done = () => { setInstalled(true); setInstallPrompt(null); setInstallOpen(false); };
+    window.addEventListener('beforeinstallprompt', available);
+    window.addEventListener('appinstalled', done);
+    return () => { window.removeEventListener('beforeinstallprompt', available); window.removeEventListener('appinstalled', done); };
+  }, []);
+  const installApp = async () => {
+    if (!installPrompt) { setInstallOpen(true); return; }
+    try { await installPrompt.prompt(); await installPrompt.userChoice; } finally { setInstallPrompt(null); }
+  };
   const [dash, setDash] = useState({ stats: {}, recent_violations: [], daily_counts: [] });
   const [sites, setSites] = useState([]);
   const [archivedSites, setArchivedSites] = useState([]);
@@ -501,6 +516,7 @@ export default function App() {
             OctaVision <span>/</span> <b>{page}</b>
           </div>
           <div className="topright">
+            <button className="install-app-button" type="button" onClick={installApp} aria-label="Install OctaVision app"><Download size={15}/><span>{installed ? 'App installed' : 'Install app'}</span></button>
             <button
               className={`icon-btn ${soundEnabled ? 'active' : ''}`}
               style={{
@@ -534,6 +550,7 @@ export default function App() {
             <div className="avatar">OV</div>
           </div>
         </header>
+        {installOpen && <div className="install-modal-backdrop" onClick={() => setInstallOpen(false)}><section className="install-modal" role="dialog" aria-modal="true" aria-labelledby="install-title" onClick={e => e.stopPropagation()}><div className="install-modal-header"><div><span className="eyebrow">OCTAVISION MOBILE</span><h2 id="install-title">Install on your phone</h2></div><button className="icon-btn" onClick={() => setInstallOpen(false)} aria-label="Close install instructions"><X size={18}/></button></div>{installed ? <p>OctaVision is already open as an installed app.</p> : <><p>Open this dashboard on your phone while connected to the same private network.</p><div className="install-steps"><b>iPhone · Safari</b><p>Tap Share, then Add to Home Screen. Open OctaVision from the home screen.</p><b>Android · Chrome</b><p>Tap the browser menu, then Install app or Add to Home screen. If the install option is unavailable, use the trusted HTTPS address configured for this dashboard.</p></div><p className="install-note">Live alerts and evidence require a connection to the running backend. This shortcut does not provide background push notifications.</p>{!window.isSecureContext && <p className="install-warning">This address is not a secure context. Android installation needs trusted HTTPS; see the mobile setup guide.</p>}</>}</section></div>}
 
         {/* Content */}
         <div className="content">
