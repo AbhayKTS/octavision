@@ -1230,8 +1230,8 @@ def report_ai_insights():
 
 @app.post('/api/reports/gemini-insights')
 def report_gemini_insights():
-    if os.environ.get('OCTAVISION_LOCAL_ONLY', '1') != '0':
-        return err('Gemini insights are disabled in local-only mode.', 403)
+    if os.environ.get('OCTAVISION_ALLOW_GEMINI', '0') != '1' and os.environ.get('OCTAVISION_LOCAL_ONLY', '1') != '0':
+        return err('Gemini insights are disabled. Set OCTAVISION_ALLOW_GEMINI=1 on the backend to allow this optional request.', 403)
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict): return err('Send a JSON object.')
     try:

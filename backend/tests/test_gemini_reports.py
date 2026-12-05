@@ -32,7 +32,17 @@ class GeminiReportTests(unittest.TestCase):
             with self.assertRaises(AIReportError): generate_gemini_insights(self.report)
             post.assert_not_called()
     def test_local_only_blocks_google(self):
-        with patch.dict(os.environ, {'OCTAVISION_LOCAL_ONLY':'1'}), patch.object(app, 'generate_gemini_insights') as gemini:
+        with patch.dict(os.environ, {'OCTAVISION_LOCAL_ONLY':'1','OCTAVISION_ALLOW_GEMINI':'0'}), patch.object(app, 'generate_gemini_insights') as gemini:
             response=app.app.test_client().post('/api/reports/gemini-insights',json={'period':'weekly'})
         self.assertEqual(response.status_code,403)
         gemini.assert_not_called()
+
+    def test_gemini_opt_in_does_not_enable_openai(self):
+        with patch.dict(os.environ, {'OCTAVISION_LOCAL_ONLY':'1','OCTAVISION_ALLOW_GEMINI':'1'}), patch.object(app, 'dbconn') as db, patch.object(app, 'generate_report', return_value=self.report), patch.object(app, 'generate_gemini_insights', return_value='Detailed report') as gemini:
+            db.return_value.__enter__.return_value = object()
+            client=app.app.test_client()
+            response=client.post('/api/reports/gemini-insights',json={'period':'daily'})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.get_json()['insights'],'Detailed report')
+            gemini.assert_called_once()
+            self.assertEqual(client.post('/api/reports/ai-insights',json={}).status_code,403)

@@ -1,16 +1,16 @@
-# Gemini report insights
+# Local reports and optional Gemini explanations
 
-Reports are local and rule-based by default. The optional Gemini checkbox sends **aggregate event counts, dates, previous-period event count, evidence-reference totals and anonymized zone-issue counts** to Google's Gemini API. It does not send camera/site/zone names, individual events, images or footage. Aggregates can still be sensitive; Google's processing, retention and use depend on the account and API terms. Consult the applicable Gemini terms and [pricing](https://ai.google.dev/gemini-api/docs/pricing) before enabling it. Generated suggestions need human review.
+Local reports load from the laptop database without contacting Google. Selecting **Generate Gemini report** makes a separate request to Google with anonymous aggregate counts, dates, previous-period totals, evidence-reference totals and zone-issue counts. It does not send site, camera or zone names, individual events, photographs or footage. Aggregates may still be sensitive. Review the generated explanation: it is not a verified compliance or accuracy report.
 
-The code never embeds the API key. In the laptop PowerShell backend terminal, stop the existing backend with Ctrl+C, activate the project Python environment as usual, and set:
+For the Pi backend, keep the laptop storage service running. In the SSH terminal used to launch `pi_backend.py`, set the same storage URL and token as usual, then add:
 
-```powershell
-cd "G:\OctaVision V1\OctaVision\backend"
-$env:GEMINI_API_KEY = "PASTE_YOUR_GEMINI_API_KEY_HERE"
-$env:OCTAVISION_LOCAL_ONLY = "0"
-python app.py
+```bash
+export OCTAVISION_ALLOW_GEMINI=1
+read -rsp 'Gemini API key: ' GEMINI_API_KEY; echo
+export GEMINI_API_KEY
+python pi_backend.py
 ```
 
-Then select **Include Gemini insights** in Reports and generate the report. This is an explicit network request. `OCTAVISION_LOCAL_ONLY` defaults to enabled; use `1` or omit it to block cloud insights. Variables set this way last only for the current terminal. Do not commit API keys to Git or place them in frontend code. The default model is `gemini-2.5-flash`; if unavailable for your account, set `OCTAVISION_GEMINI_MODEL` to an accessible GenerateContent model name. A request can fail due to key permissions, quota, model availability, or network. If Gemini is unavailable, the local report remains available and the UI shows an error.
+The token entry is hidden. Do not paste keys in chat or put them in source control. This flag permits only the Gemini endpoint; it does not turn off the global local-only protection for other cloud integrations. A request is sent only when the Gemini button is pressed. To disable it, unset `OCTAVISION_ALLOW_GEMINI` and restart the backend. Keep the laptop database and snapshots as they are. If model access, key, quota or internet access is unavailable, the local report remains usable.
 
-The report counts saved model/adapter events rather than unique people, excludes simulated/API-test events, uses UTC calendar days, checks current zones rather than historical coverage, and does not calculate compliance or accuracy. Evidence totals reflect database references, not a file-existence check. Previous periods are not adjusted for camera monitoring time. Historical uptime, person-based deduplication, human review and corrective-action tracking are not yet available.
+The default model is `gemini-2.5-flash`; set `OCTAVISION_GEMINI_MODEL` on the Pi if another supported model is required. Reports use UTC calendar periods, exclude simulated/test events, and describe recorded events rather than unique people. Zone checks reflect current configuration; evidence counts reflect references rather than verified files. Previous-period comparisons do not adjust for monitoring time.

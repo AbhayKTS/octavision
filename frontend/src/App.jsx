@@ -136,7 +136,7 @@ export default function App() {
   const [reportSite, setReportSite] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
-  const [reportWithAI, setReportWithAI] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
 
   const [error, setError] = useState('');
   const [apiState, setApiState] = useState('connecting');
@@ -345,21 +345,38 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (page !== 'Reports') return;
+    let active = true;
+    const params = new URLSearchParams({period: reportPeriod});
+    if (reportSite) params.set('site_id', reportSite);
+    setReport(null); setReportError(''); setReportBusy(true);
+    api(`/reports/analysis?${params}`).then(data => { if (active) setReport({...data, _scopeSite:reportSite}); })
+      .catch(e => { if (active) setReportError(e.message); })
+      .finally(() => { if (active) setReportBusy(false); });
+    return () => { active = false; };
+  }, [page, reportPeriod, reportSite]);
+
   async function generateReport() {
     setReportBusy(true); setReportError('');
     try {
       const params = new URLSearchParams({ period: reportPeriod });
       if (reportSite) params.set('site_id', reportSite);
       const analysis = await api(`/reports/analysis?${params}`);
-      if (reportWithAI) {
-        try {
-          const ai = await api('/reports/gemini-insights', {method:'POST', body: JSON.stringify({period: reportPeriod, site_id: reportSite ? Number(reportSite) : null})});
-          analysis.ai_insights = ai.insights;
-        } catch (e) { analysis.ai_error = e.message; }
-      }
-      setReport(analysis);
+      setReport({...analysis, _scopeSite:reportSite});
     } catch (e) { setReportError(e.message); }
     finally { setReportBusy(false); }
+  }
+
+  async function generateGeminiReport() {
+    const period = reportPeriod, site = reportSite;
+    setAiBusy(true);
+    try {
+      const ai = await api('/reports/gemini-insights', {method:'POST', body: JSON.stringify({period, site_id: site ? Number(site) : null})});
+      setReport(current => current && current.period === period && String(current._scopeSite ?? '') === String(site) ? {...current, ai_insights:ai.insights, ai_error:''} : current);
+    } catch(e) {
+      setReport(current => current && current.period === period && String(current._scopeSite ?? '') === String(site) ? {...current, ai_error:e.message} : current);
+    } finally { setAiBusy(false); }
   }
 
   // Filtered violations
@@ -1179,8 +1196,8 @@ export default function App() {
                   <Field label="Report period"><select value={reportPeriod} onChange={e => {setReportPeriod(e.target.value); setReport(null);}}><option value="daily">Today (UTC)</option><option value="weekly">Last 7 days</option><option value="monthly">Last 30 days</option></select></Field>
                   <Field label="Site"><select value={reportSite} onChange={e => {setReportSite(e.target.value); setReport(null);}}><option value="">All sites</option>{sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></Field>
                 </div>
-                <label className="report-ai-choice"><input type="checkbox" checked={reportWithAI} onChange={e => setReportWithAI(e.target.checked)} /> Include Gemini insights</label><p className="report-method">Sends aggregate event counts, dates, evidence-reference totals and anonymous zone-issue counts to Google; no site names, footage or individual events. Requires Gemini backend configuration, internet access and may incur API charges.</p>
-                <div className="form-actions"><button className="btn primary" onClick={generateReport} disabled={reportBusy}>{reportBusy ? 'Generating…' : 'Generate report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print / Save PDF</button>}</div>
+                <p className="report-method">The local report loads automatically. Generate a Gemini explanation only when needed: it sends aggregate counts, dates, evidence-reference totals and anonymous zone-issue counts to Google; no site names, footage or individual events. Requires backend configuration and internet access and may incur charges.</p>
+                <div className="form-actions"><button className="btn secondary" onClick={generateReport} disabled={reportBusy || aiBusy}>{reportBusy ? 'Loading…' : 'Refresh local report'}</button><button className="btn primary" onClick={generateGeminiReport} disabled={!report || reportBusy || aiBusy}>{aiBusy ? 'Generating Gemini report…' : 'Generate Gemini report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print / Save PDF</button>}</div>
                 {reportError && <p role="alert">{reportError}</p>}
               </section>
               <SiteTrends apiBase={API} period={reportPeriod} siteId={reportSite} />
