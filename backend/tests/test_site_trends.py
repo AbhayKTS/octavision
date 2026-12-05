@@ -37,3 +37,14 @@ class SiteTrendsTests(unittest.TestCase):
     def test_trends_do_not_change_report_test_exclusion(self):
         report=self.client.get(f'/api/reports/analysis?period=weekly&site_id={self.site1}').get_json()
         self.assertEqual(report['total_events'],1); self.assertEqual(report['excluded_test_events'],1)
+
+    def test_daily_hourly_and_site_equipment(self):
+        data=self.client.get(f'/api/reports/site-trends?period=daily&site_id={self.site1}').get_json()
+        self.assertEqual(data['granularity'], 'hour')
+        self.assertEqual(len(data['sites'][0]['days']), 24)
+        self.assertEqual(data['sites'][0]['total_events'], 2)
+        self.assertEqual(data['sites'][0]['test_events'], 1)
+        report=self.client.get(f'/api/reports/analysis?period=daily&site_id={self.site1}').get_json()
+        self.assertEqual(report['total_events'], 1)
+        self.assertEqual(report['by_site_equipment'][0]['equipment'], 'helmet')
+        self.assertEqual(report['by_site_equipment'][0]['count'], 1)

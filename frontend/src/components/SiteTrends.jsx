@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 function label(date, period) {
+  if (period === 'daily') return `${date.slice(11, 13)}:00`;
   const d = new Date(`${date}T00:00:00Z`);
   return d.toLocaleDateString(undefined, { timeZone:'UTC', ...(period === 'weekly' ? {weekday:'short'} : {day:'numeric',month:'short'}) });
 }
@@ -47,6 +48,7 @@ export default function SiteTrends({apiBase, period, siteId}) {
         const response = await fetch(`${apiBase}/reports/site-trends?${params}`, {signal:controller.signal});
         let data = await response.json().catch(() => ({}));
         if (response.status === 404 && (!data.error || data.error === 'Endpoint not found.')) {
+          if (period === 'daily') throw new Error('Daily trends require the latest backend. Pull the latest code and restart it.');
           const [violationsResponse, sitesResponse] = await Promise.all([
             fetch(`${apiBase}/violations`, {signal:controller.signal}), fetch(`${apiBase}/sites`, {signal:controller.signal}),
           ]);
@@ -67,7 +69,7 @@ export default function SiteTrends({apiBase, period, siteId}) {
     return () => {alive=false; clearTimeout(timer); controller?.abort();};
   }, [apiBase, period, siteId]);
   return <section className="site-trends-section" aria-labelledby="site-trends-title">
-    <div className="site-trends-header"><div><span className="eyebrow">SITE ACTIVITY</span><h2 id="site-trends-title">Violation trends by site</h2><p>Recorded events by UTC day · updates every 5 seconds while this page is open</p></div><span className="chip">{state.error ? 'OFFLINE' : state.loading ? 'LOADING' : 'LIVE · 5s'}</span></div>
+    <div className="site-trends-header"><div><span className="eyebrow">SITE ACTIVITY</span><h2 id="site-trends-title">Violation trends by site</h2><p>Recorded events by UTC {period === 'daily' ? 'hour' : 'day'} · updates every 5 seconds while this page is open</p></div><span className="chip">{state.error ? 'OFFLINE' : state.loading ? 'LOADING' : 'LIVE · 5s'}</span></div>
     {state.data?.legacy && <div className="roi-warning" role="status"><b>Backend update needed.</b> Charts use up to the latest 500 records and may be incomplete. Pull the latest code and restart Flask for complete site trends.</div>}
     {state.error && <div className="model-error" role="alert">{state.error}</div>}
     {state.loading && <p className="site-trends-empty" role="status">Loading site activity…</p>}
@@ -83,7 +85,7 @@ export default function SiteTrends({apiBase, period, siteId}) {
           <Area name="All recorded events" dataKey="count" type="monotone" stroke="#e65353" strokeWidth={2.5} fill={`url(#${gradientId})`} isAnimationActive={false}/><Area name="Simulated / test" dataKey="test_count" type="monotone" stroke="#9477c7" strokeWidth={2} fill="transparent" isAnimationActive={false}/>
         </AreaChart></ResponsiveContainer></div>
         <div className="site-trend-legend"><span><i className="all"/> All recorded events, including tests</span><span><i className="test"/> Simulated / test</span></div>
-        <details className="site-trend-table"><summary>View daily counts</summary><table><thead><tr><th scope="col">UTC date</th><th scope="col">All events</th><th scope="col">Simulated / test</th></tr></thead><tbody>{site.days.map(day=><tr key={day.date}><td>{day.date}</td><td>{day.count}</td><td>{day.test_count}</td></tr>)}</tbody></table></details>
+        <details className="site-trend-table"><summary>View {period === 'daily' ? 'hourly' : 'daily'} counts</summary><table><thead><tr><th scope="col">UTC {period === 'daily' ? 'hour' : 'date'}</th><th scope="col">All events</th><th scope="col">Simulated / test</th></tr></thead><tbody>{site.days.map(day=><tr key={day.date}><td>{day.date}</td><td>{day.count}</td><td>{day.test_count}</td></tr>)}</tbody></table></details>
       </article>;
     })}</div>
     <p className="site-trends-note">These are recorded event counts, not unique workers or compliance. The generated analysis below excludes simulated/test events; trends do not account for camera downtime.</p>

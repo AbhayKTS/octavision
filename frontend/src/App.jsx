@@ -1173,10 +1173,10 @@ export default function App() {
           {/* ── Page: Reports ── */}
           {page === 'Reports' && (
             <>
-              <Heading eyebrow="SAFETY ANALYSIS" title="Weekly & monthly reports" desc="Generate a report from recorded events and current zone settings." />
+              <Heading eyebrow="SAFETY ANALYSIS" title="Safety reports" desc="Explore daily, weekly and monthly recorded events and current zone settings." />
               <section className="panel form report-controls">
                 <div className="form-grid">
-                  <Field label="Report period"><select value={reportPeriod} onChange={e => {setReportPeriod(e.target.value); setReport(null);}}><option value="weekly">Last 7 days</option><option value="monthly">Last 30 days</option></select></Field>
+                  <Field label="Report period"><select value={reportPeriod} onChange={e => {setReportPeriod(e.target.value); setReport(null);}}><option value="daily">Today (UTC)</option><option value="weekly">Last 7 days</option><option value="monthly">Last 30 days</option></select></Field>
                   <Field label="Site"><select value={reportSite} onChange={e => {setReportSite(e.target.value); setReport(null);}}><option value="">All sites</option>{sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></Field>
                 </div>
                 <label className="report-ai-choice"><input type="checkbox" checked={reportWithAI} onChange={e => setReportWithAI(e.target.checked)} /> Include Gemini insights</label><p className="report-method">Sends aggregate event counts, dates, evidence-reference totals and anonymous zone-issue counts to Google; no site names, footage or individual events. Requires Gemini backend configuration, internet access and may incur API charges.</p>
@@ -1186,7 +1186,7 @@ export default function App() {
               <SiteTrends apiBase={API} period={reportPeriod} siteId={reportSite} />
               {!report && <Empty title="Generate an analysis" text="Choose a period and site to review recorded events and current zone setup." />}
               {report && <div className="analysis-report">
-                <div className="report-banner"><FileText /><div><b>{report.period === 'weekly' ? 'Weekly' : 'Monthly'} safety report</b><small>{report.start_date} to {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</small></div><strong>{report.total_events}<small>recorded events</small></strong></div>
+                <div className="report-banner"><FileText /><div><b>{{daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[report.period]} safety report</b><small>{report.start_date} to {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</small></div><strong>{report.total_events}<small>recorded events</small></strong></div>
                 <p className="report-method">Rule-based analysis of model and adapter events. {report.excluded_test_events} simulated/test event(s) excluded. Generated {fmt(report.generated_at)}.</p>
                 <div className="analysis-grid"><section className="panel report-panel"><h2>Event status</h2><p>{report.open_events} currently open · {report.resolved_events} resolved</p><small>Status is current at generation time.</small></section><section className="panel report-panel"><h2>Equipment breakdown</h2>{report.by_equipment.length ? report.by_equipment.map(item => <p key={item.equipment}>{item.equipment.replaceAll('_', ' ')}: <b>{item.count}</b></p>) : <p>No recorded model or adapter events.</p>}</section></div>
                 <div className="analysis-grid">
@@ -1195,6 +1195,7 @@ export default function App() {
                 </div>
                 <section className="panel report-panel"><h2>Daily recorded events</h2><div className="report-trend">{(report.daily_trend || []).map(day => <div key={day.date} className="report-trend-item"><span>{day.date.slice(5)}</span><strong>{day.count}</strong></div>)}</div><small>UTC dates; excludes simulated and test events. Events may not represent distinct people.</small></section>
                 <section className="panel report-panel"><h2>Site, camera & zone breakdown</h2>{report.by_location?.length ? report.by_location.map((row, i) => <div className="report-zone" key={`${row.site_id}-${row.camera_id}-${row.zone_id}-${i}`}><b>{row.site} · {row.camera} · {row.zone}</b><span>{row.count} recorded event(s)</span></div>) : <p>No recorded events in this period.</p>}</section>
+                <section className="panel report-panel"><h2>Violation types by site</h2>{report.by_site_equipment?.length ? report.by_site_equipment.map(row => <div className="report-zone" key={`${row.site_id}-${row.equipment}`}><b>{row.site} · {row.equipment.replaceAll('_', ' ')}</b><span>{row.count} recorded event(s)</span></div>) : <p>No recorded model or adapter events in this period.</p>}</section>
                 {report.ai_insights && <section className="panel report-panel"><h2>Gemini insights</h2><p className="ai-report-text">{report.ai_insights}</p><small>AI-generated suggestions require human review and are based only on the submitted aggregate counts.</small></section>}
                 {report.ai_error && <div className="roi-warning" role="status">AI insights unavailable: {report.ai_error} The rule-based report is shown below.</div>}
                 <section className="panel report-panel"><h2>Insights & recommended checks</h2><ul>{report.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>
