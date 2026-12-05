@@ -2406,6 +2406,32 @@ main { min-width: 0; }
 .report-ai-choice input { accent-color: #2768d7; }
 .ai-report-text { white-space: pre-wrap; }
 
+/* Report navigation keeps the generated narrative close to its controls. */
+.report-view-tabs { display:flex; flex-wrap:wrap; gap:6px; padding:5px; background:#e9eff7; border:1px solid #dce6f2; border-radius:12px; }
+.report-view-tabs button { display:inline-flex; align-items:center; gap:8px; border:0; border-radius:8px; padding:10px 15px; background:transparent; color:#5c6e86; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.report-view-tabs button:hover { color:#245fc3; background:#f4f8ff; }
+.report-view-tabs button.active { color:#215fc6; background:#fff; box-shadow:0 2px 8px #182f5012; }
+.report-view-tabs button:focus-visible { outline:2px solid #377cf3; outline-offset:2px; }
+.report-ready { padding:2px 6px; color:#13845d; background:#e3f7ef; border-radius:20px; font-size:9px; }
+.gemini-report { padding:30px 34px; border:1px solid #dfe8f4; }
+.gemini-report-head { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; padding-bottom:21px; border-bottom:1px solid #e7edf5; }
+.gemini-report-head h2 { margin:7px 0 5px; color:#152d4d; font-size:22px; letter-spacing:-.02em; }
+.gemini-report-head p { margin:0; color:#71849a; font-size:12px; }
+.gemini-badge { padding:6px 10px; border-radius:20px; background:#edf3ff; color:#3264c7; font-size:10px; font-weight:800; letter-spacing:.06em; }
+.gemini-narrative { max-width:850px; padding:8px 0 0; color:#394e67; font-size:14px; line-height:1.75; overflow-wrap:anywhere; }
+.gemini-narrative h3 { margin:25px 0 9px; padding-top:20px; border-top:1px solid #edf1f6; color:#1b3454; font-size:16px; line-height:1.4; }
+.gemini-narrative h3:first-child { border-top:0; padding-top:0; margin-top:15px; }
+.gemini-narrative p { margin:9px 0; }
+.gemini-narrative ul, .gemini-narrative ol { margin:9px 0 15px; padding-left:22px; }
+.gemini-narrative li { padding:3px 0 3px 3px; }
+.gemini-narrative strong { color:#203a58; }
+.gemini-disclaimer { margin:25px 0 0; padding:13px 15px; border-radius:8px; background:#f4f7fc; color:#667a91; font-size:11px; line-height:1.6; }
+.gemini-empty { margin-top:22px; padding:27px; border:1px dashed #d6e2f1; border-radius:10px; background:#f9fbfe; color:#71839a; font-size:13px; line-height:1.6; }
+.gemini-empty b { display:block; margin-bottom:4px; color:#304966; }
+.gemini-empty p { margin:0; }
+@media (max-width: 600px) { .report-view-tabs button { flex:1 1 40%; justify-content:center; } .gemini-report { padding:22px 18px; } .gemini-report-head h2 { font-size:19px; } }
+@media print { .report-view-tabs { display:none; } .gemini-report { border:0; padding:0; box-shadow:none; } .gemini-report, .gemini-narrative { break-inside:auto !important; } .gemini-narrative h3 { break-after:avoid; } }
+
 .site-card-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 12px 0; }
 .site-edit-note { color: #65758b; font-size: 12px; line-height: 1.5; }
 .removed-sites { margin-top: 20px; padding: 18px; }

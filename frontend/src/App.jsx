@@ -137,6 +137,7 @@ export default function App() {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
+  const [reportView, setReportView] = useState('summary');
 
   const [error, setError] = useState('');
   const [apiState, setApiState] = useState('connecting');
@@ -370,7 +371,8 @@ export default function App() {
 
   async function generateGeminiReport() {
     const period = reportPeriod, site = reportSite;
-    setAiBusy(true);
+    setReportView('gemini'); setAiBusy(true);
+    setReport(current => current ? {...current, ai_error:'', ai_insights:null} : current);
     try {
       const ai = await api('/reports/gemini-insights', {method:'POST', body: JSON.stringify({period, site_id: site ? Number(site) : null})});
       setReport(current => current && current.period === period && String(current._scopeSite ?? '') === String(site) ? {...current, ai_insights:ai.insights, ai_error:''} : current);
@@ -1197,28 +1199,30 @@ export default function App() {
                   <Field label="Site"><select value={reportSite} onChange={e => {setReportSite(e.target.value); setReport(null);}}><option value="">All sites</option>{sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></Field>
                 </div>
                 <p className="report-method">The local report loads automatically. Generate a Gemini explanation only when needed: it sends aggregate counts, dates, evidence-reference totals and anonymous zone-issue counts to Google; no site names, footage or individual events. Requires backend configuration and internet access and may incur charges.</p>
-                <div className="form-actions"><button className="btn secondary" onClick={generateReport} disabled={reportBusy || aiBusy}>{reportBusy ? 'Loading…' : 'Refresh local report'}</button><button className="btn primary" onClick={generateGeminiReport} disabled={!report || reportBusy || aiBusy}>{aiBusy ? 'Generating Gemini report…' : 'Generate Gemini report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print / Save PDF</button>}</div>
+                <div className="form-actions"><button className="btn secondary" onClick={generateReport} disabled={reportBusy || aiBusy}>{reportBusy ? 'Loading…' : 'Refresh local report'}</button><button className="btn primary" onClick={generateGeminiReport} disabled={!report || reportBusy || aiBusy}>{aiBusy ? 'Generating Gemini report…' : 'Generate Gemini report'}</button>{report && <button className="btn secondary" onClick={() => window.print()}>Print current view / PDF</button>}</div>
                 {reportError && <p role="alert">{reportError}</p>}
               </section>
-              <SiteTrends apiBase={API} period={reportPeriod} siteId={reportSite} />
-              {!report && <Empty title="Generate an analysis" text="Choose a period and site to review recorded events and current zone setup." />}
+              {!report && !reportBusy && !reportError && <Empty title="Generate an analysis" text="Choose a period and site to review recorded events and current zone setup." />}
               {report && <div className="analysis-report">
                 <div className="report-banner"><FileText /><div><b>{{daily:'Daily',weekly:'Weekly',monthly:'Monthly'}[report.period]} safety report</b><small>{report.start_date} to {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</small></div><strong>{report.total_events}<small>recorded events</small></strong></div>
                 <p className="report-method">Rule-based analysis of model and adapter events. {report.excluded_test_events} simulated/test event(s) excluded. Generated {fmt(report.generated_at)}.</p>
+                <div className="report-view-tabs" role="group" aria-label="Report sections">{[['summary','Overview'],['gemini','Gemini report'],['trends','Site trends'],['details','Detailed records']].map(([key, label]) => <button type="button" key={key} className={reportView === key ? 'active' : ''} aria-pressed={reportView === key} onClick={() => setReportView(key)}>{label}{key === 'gemini' && report.ai_insights && <span className="report-ready">Ready</span>}</button>)}</div>
+                {reportView === 'gemini' && <section className="panel gemini-report" aria-live="polite"><div className="gemini-report-head"><div><span className="eyebrow">AI-ASSISTED ANALYSIS</span><h2>Gemini safety report</h2><p>{report.start_date} – {report.end_date} · UTC · {reportSite ? sites.find(s => String(s.id) === reportSite)?.name : 'All sites'}</p></div><span className="gemini-badge">GEMINI</span></div>{aiBusy ? <div className="gemini-empty" role="status">Generating your report. This can take up to 30 seconds…</div> : report.ai_error ? <div className="roi-warning" role="alert">Could not generate Gemini report: {report.ai_error} Your local report remains available.</div> : report.ai_insights ? <><ReportNarrative content={report.ai_insights}/><p className="gemini-disclaimer">Generated from aggregate data. Review recommendations before taking action; this is not a compliance assessment.</p></> : <div className="gemini-empty"><b>Your AI report will appear here</b><p>Select Generate Gemini report above to create an explanation for the selected period and site.</p></div>}</section>}
+                {reportView === 'trends' && <SiteTrends apiBase={API} period={reportPeriod} siteId={reportSite} />}
+                {reportView === 'summary' && <>
                 <div className="analysis-grid"><section className="panel report-panel"><h2>Event status</h2><p>{report.open_events} currently open · {report.resolved_events} resolved</p><small>Status is current at generation time.</small></section><section className="panel report-panel"><h2>Equipment breakdown</h2>{report.by_equipment.length ? report.by_equipment.map(item => <p key={item.equipment}>{item.equipment.replaceAll('_', ' ')}: <b>{item.count}</b></p>) : <p>No recorded model or adapter events.</p>}</section></div>
                 <div className="analysis-grid">
                   <section className="panel report-panel"><h2>Previous period</h2><p><b>{report.previous_period?.total_events ?? '—'}</b> recorded events from {report.previous_period?.start_date} to {report.previous_period?.end_date} UTC; current period: <b>{report.total_events}</b>.</p><small>Counts are not adjusted for monitoring hours and cannot prove a change in risk.</small></section>
                   <section className="panel report-panel"><h2>Evidence references</h2><p><b>{report.evidence_references?.linked ?? '—'}</b> events have an image reference · <b>{report.evidence_references?.missing ?? '—'}</b> have none.</p><small>File availability was not checked.</small></section>
                 </div>
+                <section className="panel report-panel"><h2>Insights & recommended checks</h2><ul>{report.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ul></section></>}
+                {reportView === 'details' && <>
                 <section className="panel report-panel"><h2>Daily recorded events</h2><div className="report-trend">{(report.daily_trend || []).map(day => <div key={day.date} className="report-trend-item"><span>{day.date.slice(5)}</span><strong>{day.count}</strong></div>)}</div><small>UTC dates; excludes simulated and test events. Events may not represent distinct people.</small></section>
                 <section className="panel report-panel"><h2>Site, camera & zone breakdown</h2>{report.by_location?.length ? report.by_location.map((row, i) => <div className="report-zone" key={`${row.site_id}-${row.camera_id}-${row.zone_id}-${i}`}><b>{row.site} · {row.camera} · {row.zone}</b><span>{row.count} recorded event(s)</span></div>) : <p>No recorded events in this period.</p>}</section>
                 <section className="panel report-panel"><h2>Violation types by site</h2>{report.by_site_equipment?.length ? report.by_site_equipment.map(row => <div className="report-zone" key={`${row.site_id}-${row.equipment}`}><b>{row.site} · {row.equipment.replaceAll('_', ' ')}</b><span>{row.count} recorded event(s)</span></div>) : <p>No recorded model or adapter events in this period.</p>}</section>
-                {report.ai_insights && <section className="panel report-panel"><h2>Gemini insights</h2><p className="ai-report-text">{report.ai_insights}</p><small>AI-generated suggestions require human review and are based only on the submitted aggregate counts.</small></section>}
-                {report.ai_error && <div className="roi-warning" role="status">AI insights unavailable: {report.ai_error} The rule-based report is shown below.</div>}
-                <section className="panel report-panel"><h2>Insights & recommended checks</h2><ul>{report.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>
                 <section className="panel report-panel"><h2>Zone checks</h2><p>Current configuration, not historical monitoring status.</p>{report.zone_checks.length ? report.zone_checks.map(zone => <div className="report-zone" key={zone.zone_id}><b>{zone.site} · {zone.zone}</b><span>{zone.issues.length ? zone.issues.join(' ') : 'Boundary, camera assignment and enabled status are configured.'}</span></div>) : <p>No zones configured in this scope.</p>}</section>
                 <section className="panel report-panel"><h2>Recent recorded events</h2>{report.recent_events.length ? report.recent_events.map(event => <div className="report-zone" key={event.id}><b>{event.ppe_type.replaceAll('_', ' ')} · {event.status}</b><span>{event.site_name} / {event.camera_name} / {event.zone_name} · {fmt(event.occurred_at)}</span></div>) : <p>No model or adapter events in this period.</p>}</section>
-                <section className="panel report-panel"><h2>Report limitations</h2><ul>{report.limitations.map(item => <li key={item}>{item}</li>)}</ul></section>
+                <section className="panel report-panel"><h2>Report limitations</h2><ul>{report.limitations.map(item => <li key={item}>{item}</li>)}</ul></section></>}
               </div>}
             </>
           )}
@@ -1386,6 +1390,24 @@ function Pill({ value }) {
       {value}
     </span>
   );
+}
+
+function ReportNarrative({content}) {
+  const lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = []; let list = null;
+  const inline = (value) => value.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : part.replace(/^\*([^*]+)\*$/, '$1'));
+  const flush = () => { if (list) { const Tag = list.type === 'ordered' ? 'ol' : 'ul'; blocks.push(<Tag key={`list-${blocks.length}`}>{list.items.map((item, i) => <li key={i}>{inline(item)}</li>)}</Tag>); list = null; } };
+  lines.forEach(raw => {
+    const line = raw.trim();
+    if (!line || /^[-*_]{3,}$/.test(line)) { flush(); return; }
+    const heading = line.match(/^#{1,6}\s+(.+)$/);
+    if (heading) { flush(); blocks.push(<h3 key={`heading-${blocks.length}`}>{inline(heading[1].replace(/\s+#+$/, ''))}</h3>); return; }
+    const item = line.match(/^(?:([-*+])\s+|(\d+)[.)]\s+)(.+)$/);
+    if (item) { const type = item[2] ? 'ordered' : 'unordered'; if (list && list.type !== type) flush(); if (!list) list = {type, items:[]}; list.items.push(item[3]); return; }
+    flush(); blocks.push(<p key={`paragraph-${blocks.length}`}>{inline(line)}</p>);
+  });
+  flush();
+  return <div className="gemini-narrative">{blocks}</div>;
 }
 
 function isLocalSnapshot(path) {
