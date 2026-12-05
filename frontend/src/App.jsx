@@ -39,6 +39,7 @@ import ROIEditor, { PPEChoices } from './components/ROIEditor';
 import EvidenceGallery from './components/EvidenceGallery';
 import SiteTrends from './components/SiteTrends';
 import MultiCameraMonitor from './components/MultiCameraMonitor';
+import {newAlertsAfter, speakAlert} from './alertAudio';
 
 const API_BASE = (window.location.protocol === 'https:' ? '' : (import.meta.env?.VITE_API_BASE || 'http://127.0.0.1:5000')).replace(/\/$/, '');
 const API = `${API_BASE}/api`;
@@ -210,11 +211,13 @@ export default function App() {
       if (!camForm.site_id && s.length) setCamForm((f) => ({ ...f, site_id: String(s[0].id) }));
       if (!zoneForm.site_id && s.length) setZoneForm((f) => ({ ...f, site_id: String(s[0].id) }));
 
-      // Sound notification for new alert
-      if (a.length && lastAlertId.current !== null && a[0].id > lastAlertId.current) {
-        setToast(a[0].message);
+      // Never announce historical alerts on initial load or repeat a poll.
+      const newAlerts = newAlertsAfter(a, lastAlertId.current);
+      if (newAlerts.length) {
+        setToast(newAlerts[newAlerts.length - 1].message);
         if (soundRef.current) {
           playSafetyAlarm();
+          newAlerts.forEach(speakAlert);
         }
       }
       lastAlertId.current = Math.max(lastAlertId.current ?? 0, a[0]?.id ?? 0);
@@ -535,7 +538,9 @@ export default function App() {
               title={soundEnabled ? 'Sound notifications enabled. Click to mute.' : 'Sound muted. Click to enable.'}
               onClick={() => {
                 const next = !soundEnabled;
+                soundRef.current = next;
                 setSoundEnabled(next);
+                if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel();
                 if (next) playSafetyAlarm();
                 setToast(next ? 'Audible safety alerts enabled 🔔' : 'Audible safety alerts muted 🔕');
               }}
