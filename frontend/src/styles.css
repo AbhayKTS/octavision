@@ -2429,6 +2429,26 @@ main { min-width: 0; }
 .gemini-empty { margin-top:22px; padding:27px; border:1px dashed #d6e2f1; border-radius:10px; background:#f9fbfe; color:#71839a; font-size:13px; line-height:1.6; }
 .gemini-empty b { display:block; margin-bottom:4px; color:#304966; }
 .gemini-empty p { margin:0; }
+.report-data-overview { display:grid; gap:16px; margin:24px 0; }
+.report-data-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.report-data-metrics > div { padding:15px 16px; border:1px solid #e1eaf5; border-radius:10px; background:#f7faff; }
+.report-data-metrics small { display:block; color:#7187a3; font-size:10px; font-weight:700; letter-spacing:.05em; }
+.report-data-metrics strong { display:block; margin-top:6px; color:#17395f; font-size:24px; }
+.report-data-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.report-data-card { padding:19px; border:1px solid #e1eaf5; border-radius:10px; background:white; min-width:0; }
+.report-data-card h3 { margin:0 0 14px; color:#1b3454; font-size:15px; }
+.report-data-card p,.report-data-card small { color:#71839a; font-size:12px; line-height:1.6; }
+.report-data-chart { height:200px; }
+.report-site-bars { display:grid; gap:14px; }
+.report-site-bar > div { display:flex; justify-content:space-between; gap:12px; margin-bottom:6px; color:#415a74; font-size:12px; }
+.report-site-bar span { display:block; height:8px; background:#edf2f8; border-radius:8px; }
+.report-site-bar i { display:block; height:100%; border-radius:8px; background:#397bed; }
+.report-site-table { overflow-x:auto; }
+.report-site-table table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; color:#415a74; }
+.report-site-table th,.report-site-table td { padding:10px 8px; border-bottom:1px solid #edf1f6; vertical-align:top; }
+.report-site-table th { color:#7187a3; font-size:10px; text-transform:uppercase; }
+@media (max-width: 780px) { .report-data-grid { grid-template-columns:1fr; } .report-data-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media print { .report-data-card { break-inside:avoid; } .report-data-chart { height:180px; } }
 @media (max-width: 600px) { .report-view-tabs button { flex:1 1 40%; justify-content:center; } .gemini-report { padding:22px 18px; } .gemini-report-head h2 { font-size:19px; } }
 @media print { .report-view-tabs { display:none; } .gemini-report { border:0; padding:0; box-shadow:none; } .gemini-report, .gemini-narrative { break-inside:auto !important; } .gemini-narrative h3 { break-after:avoid; } }
 
